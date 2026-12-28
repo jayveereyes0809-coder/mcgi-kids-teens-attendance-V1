@@ -14,6 +14,8 @@ import {
 } from 'lucide-react';
 import {
   clearCachedToken,
+  consumeRedirectSignIn,
+  formatAuthError,
   googleSignIn,
   initAuth,
   logout,
@@ -173,37 +175,61 @@ export default function App() {
   );
 
   useEffect(() => {
+    let active = true;
+
     const unsubscribe = initAuth(
       (signedInUser, accessToken) => {
+        if (!active) return;
         setUser(signedInUser);
         setToken(accessToken);
         setNeedsAuth(false);
         setIsCheckingAuth(false);
       },
       () => {
+        if (!active) return;
         setUser(null);
         setToken(null);
         setNeedsAuth(true);
         setIsCheckingAuth(false);
       }
     );
-    return unsubscribe;
-  }, []);
+
+    consumeRedirectSignIn()
+      .then(async (redirectResult) => {
+        if (!active || !redirectResult) return;
+        setUser(redirectResult.user);
+        setToken(redirectResult.accessToken);
+        setNeedsAuth(false);
+        setIsCheckingAuth(false);
+        await loadWorkspaceForUser(redirectResult.accessToken, redirectResult.user);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setAuthNotice(formatAuthError(err));
+      });
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [loadWorkspaceForUser]);
 
   const handleLogin = async () => {
     setIsLoggingIn(true);
     setAuthNotice(null);
     try {
       const result = await googleSignIn();
+      if (!result) {
+        // Redirect flow started on standalone tab.
+        return;
+      }
       setUser(result.user);
       setToken(result.accessToken);
       setNeedsAuth(false);
       await loadWorkspaceForUser(result.accessToken, result.user);
     } catch (err) {
       console.error('Login failed:', err);
-      setAuthNotice(
-        'Sign-in was cancelled or blocked. Please allow pop-ups and try again.'
-      );
+      setAuthNotice(formatAuthError(err));
     } finally {
       setIsLoggingIn(false);
     }
@@ -675,8 +701,8 @@ export default function App() {
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Top Bar (compact single-row; stays under 15% on mobile) */}
         <header className="no-print sticky top-0 z-30 border-b border-[#E4E7EC] bg-white">
-          <div className="flex h-14 items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
-            <div className="flex min-w-0 items-center gap-2.5 text-sm">
+          <div className="flex h-13 items-center justify-between gap-2 px-3 sm:h-14 sm:gap-4 sm:px-6 lg:px-8">
+            <div className="flex min-w-0 items-center gap-2 text-sm sm:gap-2.5">
               <AppIcon size="sm" className="lg:hidden" />
               <span className="hidden truncate text-[#64748B] sm:inline">
                 {APP_TITLE}
@@ -715,23 +741,24 @@ export default function App() {
                     type="button"
                     onClick={requestSyncToSheet}
                     disabled={isSyncing || isLoadingSheet}
-                    className={`inline-flex h-9 items-center gap-1.5 rounded-md px-3.5 text-xs font-medium text-white transition-colors disabled:opacity-60 whitespace-nowrap shrink-0 ${
+                    className={`inline-flex h-9 items-center gap-1.5 rounded-md px-3 text-xs font-medium text-white transition-colors disabled:opacity-60 sm:px-3.5 whitespace-nowrap shrink-0 ${
                       hasUnsavedChanges
                         ? 'bg-[#B45309] hover:bg-[#92400E]'
                         : 'bg-[#1B437A] hover:bg-[#153561]'
                     }`}
                   >
                     <UploadCloud className="h-3.5 w-3.5" />
-                    {isSyncing ? 'Syncing...' : 'Sync to Sheet'}
+                    <span>{isSyncing ? 'Syncing...' : 'Sync'}</span>
+                    <span className="hidden sm:inline"> to Sheet</span>
                   </button>
                 </>
               )}
             </div>
           </div>
 
-          {/* Mobile compact tab strip */}
+          {/* Mobile 4-tab bar fitting 100% screen width */}
           <nav
-            className="flex items-center gap-1 overflow-x-auto border-t border-[#F1F5F9] px-3 py-1.5 lg:hidden"
+            className="grid grid-cols-4 gap-1 border-t border-[#F1F5F9] px-2 py-1.5 lg:hidden"
             aria-label="Mobile navigation"
           >
             {navItems.map((item) => {
@@ -741,28 +768,94 @@ export default function App() {
                   key={item.id}
                   type="button"
                   onClick={() => setView(item.id)}
-                  className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  className={`rounded-md px-1 py-2 text-center text-[11px] font-semibold transition-colors whitespace-nowrap ${
                     active
-                      ? 'bg-[#EDF2F8] text-[#1B437A]'
-                      : 'text-[#64748B] hover:text-[#0F172A]'
+                      ? 'bg-[#122F5C] text-white'
+                      : 'text-[#475569] hover:bg-[#F1F5F9] hover:text-[#0F172A]'
                   }`}
                 >
                   {item.label}
                 </button>
               );
             })}
-            <button
-              type="button"
-              onClick={handleLogout}
-              className="ml-auto rounded-md px-2.5 py-1.5 text-xs font-medium text-[#64748B] hover:text-[#B91C1C] whitespace-nowrap shrink-0"
-            >
-              Sign out
-            </button>
           </nav>
         </header>
 
         {/* Inline Feedback Banners */}
-        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+        <main className="mx-auto w-full max-w-6xl flex-1 px-3 py-4 sm:px-6 sm:py-6 lg:px-8 lg:py-8">
+          {/* Mobile Priority Sheet Bar (scrolls naturally, doesn't crowd sticky header) */}
+          <div className="no-print mb-4 rounded-lg border border-[#E4E7EC] bg-white p-3 lg:hidden">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0 flex-1">
+                <p className="text-[10px] font-semibold tracking-wide text-[#64748B]">
+                  PRIORITY SHEET
+                  {activeSheet && hasUnsavedChanges ? ' · Unsaved' : ''}
+                  {activeSheet && !hasUnsavedChanges && lastSyncedAt
+                    ? ` · Synced ${lastSyncedAt}`
+                    : ''}
+                </p>
+                {activeSheet ? (
+                  availableSheets.length > 1 ? (
+                    <select
+                      aria-label="Select priority spreadsheet"
+                      value={activeSheet.id}
+                      onChange={(e) => handleSwitchSheet(e.target.value)}
+                      className="mt-1 h-9 w-full rounded-md border border-[#CBD5E1] bg-white px-2 text-xs font-medium text-[#0F172A] outline-none focus:border-[#1B437A]"
+                    >
+                      {availableSheets.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <p className="truncate text-xs font-semibold text-[#0F172A]">
+                      {activeSheet.name}
+                    </p>
+                  )
+                ) : (
+                  <p className="text-xs text-[#64748B]">No sheet created yet</p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="shrink-0 rounded-md border border-[#E4E7EC] px-2.5 py-1.5 text-[11px] font-medium text-[#64748B] hover:text-[#B91C1C]"
+              >
+                Sign out
+              </button>
+            </div>
+
+            {activeSheet && (
+              <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-[#F1F5F9] pt-2 text-[11px]">
+                <a
+                  href={buildSpreadsheetUrl(activeSheet.id)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 font-medium text-[#1B437A]"
+                >
+                  <ExternalLink className="h-3 w-3" />
+                  Open Sheet
+                </a>
+                <button
+                  type="button"
+                  onClick={handleReloadFromSheet}
+                  className="inline-flex items-center gap-1 font-medium text-[#475569]"
+                >
+                  <RefreshCw className="h-3 w-3" />
+                  Reload
+                </button>
+                <button
+                  type="button"
+                  onClick={requestCreateNewSheet}
+                  className="inline-flex items-center gap-1 font-medium text-[#B45309]"
+                >
+                  <FilePlus2 className="h-3 w-3" />
+                  New Sheet
+                </button>
+              </div>
+            )}
+          </div>
           {bannerError && (
             <div
               className="no-print mb-6 flex flex-wrap items-center justify-between gap-3 rounded-md border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-sm text-[#991B1B]"

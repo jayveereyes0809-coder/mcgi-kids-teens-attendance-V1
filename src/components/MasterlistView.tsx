@@ -67,9 +67,9 @@ export function MasterlistView({
   }, [masterlist, search]);
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-5 sm:space-y-8">
       {/* Add/Edit Member Form */}
-      <section className="rounded-lg border border-[#E4E7EC] bg-white p-6">
+      <section className="rounded-lg border border-[#E4E7EC] bg-white p-4 sm:p-6">
         <div className="flex items-baseline justify-between gap-4 border-b border-[#E4E7EC] pb-4">
           <div>
             <h2 className="text-lg font-semibold text-[#0F172A]">
@@ -176,10 +176,10 @@ export function MasterlistView({
       </section>
 
       {/* Directory Grouped by Category */}
-      <section className="rounded-lg border border-[#E4E7EC] bg-white">
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E4E7EC] px-6 py-4">
+      <section className="overflow-hidden rounded-lg border border-[#E4E7EC] bg-white">
+        <div className="flex flex-col gap-3 border-b border-[#E4E7EC] px-4 py-3.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-4 sm:px-6 sm:py-4">
           <div>
-            <h3 className="text-base font-semibold text-[#0F172A]">
+            <h3 className="text-sm font-semibold text-[#0F172A] sm:text-base">
               Masterlist Directory ({masterlist.length})
             </h3>
             <p className="mt-0.5 text-xs text-[#64748B]">
@@ -187,14 +187,14 @@ export function MasterlistView({
             </p>
           </div>
 
-          <div className="relative">
+          <div className="relative w-full sm:w-auto">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#94A3B8]" />
             <input
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search masterlist..."
-              className="h-9 w-52 rounded-md border border-[#CBD5E1] bg-white pl-8 pr-3 text-xs text-[#0F172A] placeholder:text-[#94A3B8] outline-none focus:border-[#1B437A]"
+              className="h-10 w-full rounded-md border border-[#CBD5E1] bg-white pl-8 pr-3 text-xs text-[#0F172A] placeholder:text-[#94A3B8] outline-none focus:border-[#1B437A] sm:h-9 sm:w-52"
             />
           </div>
         </div>
@@ -215,7 +215,7 @@ export function MasterlistView({
               const theme = CATEGORY_THEMES[cat];
               return (
                 <div key={cat}>
-                  <div className={`flex items-center justify-between px-6 py-2.5 ${theme.headerBg}`}>
+                  <div className={`flex items-center justify-between px-4 py-2 sm:px-6 sm:py-2.5 ${theme.headerBg}`}>
                     <span className={`text-xs font-bold tracking-wide ${theme.headerText}`}>
                       {cat}
                     </span>
@@ -224,16 +224,16 @@ export function MasterlistView({
                     </span>
                   </div>
                   {members.length === 0 ? (
-                    <p className="px-6 py-4 text-xs text-[#94A3B8]">
+                    <p className="px-4 py-4 text-xs text-[#94A3B8] sm:px-6">
                       No members in {cat}.
                     </p>
                   ) : (
-                    <table className="w-full border-collapse text-left text-sm">
+                    <table className="w-full table-fixed border-collapse text-left text-sm">
                       <thead>
                         <tr className={`border-b border-[#E4E7EC] text-[11px] font-semibold text-[#334155] ${theme.subHeaderBg}`}>
-                          <th className="px-6 py-2">Name</th>
-                          <th className="w-24 px-4 py-2 text-right">Age</th>
-                          <th className="w-28 px-6 py-2 text-right">Actions</th>
+                          <th className="px-4 py-2 sm:px-6">Name</th>
+                          <th className="w-16 px-2 py-2 text-right sm:w-24 sm:px-4">Age</th>
+                          <th className="w-24 px-3 py-2 text-right sm:w-28 sm:px-6">Actions</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#F1F5F9]">
@@ -242,18 +242,18 @@ export function MasterlistView({
                             key={m.id}
                             className="transition-colors hover:bg-[#F8FAFC]"
                           >
-                            <td className="px-6 py-2.5 font-medium text-[#0F172A]">
+                            <td className="break-words px-4 py-2.5 text-xs font-medium text-[#0F172A] sm:px-6 sm:text-sm">
                               {m.fullName}
                             </td>
-                            <td className="px-4 py-2.5 text-right font-mono text-xs text-[#475569] tabular-nums">
+                            <td className="px-2 py-2.5 text-right font-mono text-xs text-[#475569] tabular-nums sm:px-4">
                               {m.age || '—'}
                             </td>
-                            <td className="px-6 py-2.5 text-right">
-                              <div className="inline-flex items-center gap-1">
+                            <td className="px-3 py-2.5 text-right sm:px-6">
+                              <div className="inline-flex items-center gap-0.5 sm:gap-1">
                                 <button
                                   type="button"
                                   onClick={() => startEdit(m)}
-                                  className="rounded p-1.5 text-[#64748B] transition-colors hover:bg-[#E2E8F0] hover:text-[#0F172A]"
+                                  className="rounded p-2 text-[#64748B] transition-colors hover:bg-[#E2E8F0] hover:text-[#0F172A] sm:p-1.5"
                                   aria-label={`Edit ${m.fullName}`}
                                 >
                                   <Pencil className="h-3.5 w-3.5" />
@@ -261,7 +261,7 @@ export function MasterlistView({
                                 <button
                                   type="button"
                                   onClick={() => onRequestDeleteMember(m)}
-                                  className="rounded p-1.5 text-[#64748B] transition-colors hover:bg-[#FEE2E2] hover:text-[#B91C1C]"
+                                  className="rounded p-2 text-[#64748B] transition-colors hover:bg-[#FEE2E2] hover:text-[#B91C1C] sm:p-1.5"
                                   aria-label={`Delete ${m.fullName}`}
                                 >
                                   <Trash2 className="h-3.5 w-3.5" />

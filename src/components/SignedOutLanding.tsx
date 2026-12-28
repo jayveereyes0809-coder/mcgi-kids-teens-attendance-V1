@@ -1,5 +1,6 @@
 import { FileSpreadsheet, Printer, Users } from 'lucide-react';
 import { APP_TITLE, CATEGORY_THEMES } from '../types/attendance';
+import { isInAppBrowser } from '../lib/auth';
 import { AppIcon } from './AppIcon';
 
 interface SignedOutLandingProps {
@@ -13,13 +14,15 @@ export function SignedOutLanding({
   isSigningIn,
   notice,
 }: SignedOutLandingProps) {
+  const inAppBrowser = isInAppBrowser();
+
   return (
     <div className="min-h-screen bg-gradient-to-b from-[#EDF4FF] via-[#F5F8FD] to-[#F2F6FC] text-[#0F172A]">
       <header className="border-b-2 border-[#E5A91C] bg-[#122F5C] text-white">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-8 px-6">
-          <div className="flex items-center gap-3">
+        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4 sm:h-16 sm:gap-8 sm:px-6">
+          <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
             <AppIcon size="sm" />
-            <span className="font-display text-base font-bold tracking-tight text-white whitespace-nowrap shrink-0">
+            <span className="truncate font-display text-xs font-bold tracking-tight text-white sm:text-base">
               {APP_TITLE}
             </span>
           </div>
@@ -29,7 +32,7 @@ export function SignedOutLanding({
         </div>
       </header>
 
-      <main className="mx-auto grid max-w-6xl grid-cols-1 items-stretch gap-12 px-6 py-16 lg:grid-cols-12 lg:py-24">
+      <main className="mx-auto grid max-w-6xl grid-cols-1 items-stretch gap-8 px-4 py-8 sm:px-6 sm:py-14 lg:grid-cols-12 lg:gap-12 lg:py-24">
         <div className="flex flex-col justify-center lg:col-span-6">
           <div className="mb-5 flex items-center gap-4">
             <AppIcon size="lg" />
@@ -95,14 +98,29 @@ export function SignedOutLanding({
               </div>
             </button>
 
+            {inAppBrowser && (
+              <div
+                className="max-w-md rounded-md border border-[#FDE68A] bg-[#FFFBEB] px-3.5 py-2.5 text-xs leading-relaxed text-[#92400E]"
+                role="note"
+              >
+                Mukhang nakabukas ito sa in-app browser (Messenger / Facebook / Viber). I-tap ang menu (<strong>•••</strong>) at piliin ang <strong>Open in Chrome / Safari</strong> para gumana ang Sign in with Google.
+              </div>
+            )}
+
             {notice && (
-              <p
-                className="max-w-md text-sm text-[#B91C1C]"
+              <div
+                className="max-w-md rounded-md border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-2.5 text-xs leading-relaxed text-[#991B1B]"
                 role="alert"
               >
                 {notice}
-              </p>
+              </div>
             )}
+
+            <p className="max-w-md text-[11px] leading-relaxed text-[#64748B]">
+              Bawat Google account na magsa-sign in ay gagawa at magme-maintain ng sariling{' '}
+              <strong className="font-medium text-[#334155]">{APP_TITLE}</strong>{' '}
+              spreadsheet sa sarili nitong Google Drive.
+            </p>
           </div>
 
           <div className="mt-10 grid grid-cols-1 gap-6 border-t border-[#E4E7EC] pt-8 sm:grid-cols-3">
@@ -140,22 +158,22 @@ export function SignedOutLanding({
 
         {/* Structural layout blueprint (no fake names or counts) */}
         <div className="flex flex-col justify-center lg:col-span-6">
-          <div className="rounded-lg border border-[#E4E7EC] bg-white p-6">
-            <div className="flex items-center justify-between border-b border-[#E4E7EC] pb-3">
+          <div className="rounded-lg border border-[#E4E7EC] bg-white p-4 sm:p-6">
+            <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-[#E4E7EC] pb-3">
               <span className="text-xs font-semibold text-[#0F172A]">
                 Sheet Structure Blueprint
               </span>
-              <span className="text-xs text-[#64748B]">
+              <span className="text-[11px] text-[#64748B]">
                 ATTENDANCE · MASTERLIST · LOG
               </span>
             </div>
 
-            <div className="mt-5 overflow-hidden border border-[#475569]">
-              <div className="bg-[#1B437A] px-4 py-2 text-center text-xs font-bold tracking-wide text-white">
+            <div className="mt-4 overflow-hidden border border-[#475569] sm:mt-5">
+              <div className="bg-[#1B437A] px-3 py-2 text-center text-[11px] font-bold tracking-wide text-white sm:px-4 sm:text-xs">
                 {APP_TITLE}
               </div>
 
-              <div className="space-y-4 bg-white p-4">
+              <div className="space-y-3 bg-white p-2.5 sm:space-y-4 sm:p-4">
                 {(['TEENS', 'SENIOR', 'JUNIOR'] as const).map((cat) => {
                   const theme = CATEGORY_THEMES[cat];
                   return (

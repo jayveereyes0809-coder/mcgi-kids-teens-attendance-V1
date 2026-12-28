@@ -144,9 +144,9 @@ export function EncodeView({
   }, [dateRecords]);
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-5 sm:space-y-8">
       {/* Encoding Form */}
-      <section className="rounded-lg border border-[#E4E7EC] bg-white p-6">
+      <section className="rounded-lg border border-[#E4E7EC] bg-white p-4 sm:p-6">
         <div className="flex flex-wrap items-baseline justify-between gap-4 border-b border-[#E4E7EC] pb-4">
           <div>
             <h2 className="text-lg font-semibold text-[#0F172A]">
@@ -343,7 +343,7 @@ export function EncodeView({
 
             <button
               type="submit"
-              className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-[#1B437A] px-5 text-sm font-medium text-white transition-colors hover:bg-[#153561] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B437A]/30 whitespace-nowrap shrink-0"
+              className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-md bg-[#1B437A] px-5 text-sm font-medium text-white transition-colors hover:bg-[#153561] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B437A]/30 sm:h-10 sm:w-auto whitespace-nowrap shrink-0"
             >
               <Plus className="h-4 w-4" />
               {editingId ? 'Save Changes' : 'Add Attendance'}
@@ -359,10 +359,10 @@ export function EncodeView({
       </section>
 
       {/* Active Date Encoded List */}
-      <section className="rounded-lg border border-[#E4E7EC] bg-white">
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E4E7EC] px-6 py-4">
+      <section className="overflow-hidden rounded-lg border border-[#E4E7EC] bg-white">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E4E7EC] px-4 py-3.5 sm:px-6 sm:py-4">
           <div>
-            <h3 className="text-base font-semibold text-[#0F172A]">
+            <h3 className="text-sm font-semibold text-[#0F172A] sm:text-base">
               Encoded for {formatDisplayDate(activeDate)}
             </h3>
             <p className="mt-0.5 text-xs text-[#64748B] tabular-nums">
@@ -373,7 +373,7 @@ export function EncodeView({
         </div>
 
         {dateRecords.length === 0 ? (
-          <div className="px-6 py-14 text-center">
+          <div className="px-4 py-12 text-center sm:px-6 sm:py-14">
             <p className="text-sm font-medium text-[#334155]">
               No attendance entries for {formatDisplayDate(activeDate)} yet
             </p>
@@ -382,69 +382,111 @@ export function EncodeView({
             </p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <div>
             {CATEGORIES.map((cat) => {
               const rows = dateRecords.filter((r) => r.category === cat);
               if (rows.length === 0) return null;
               const theme = CATEGORY_THEMES[cat];
               return (
                 <div key={cat} className="border-b border-[#E4E7EC] last:border-b-0">
-                  <div className={`flex items-center justify-between px-6 py-2.5 ${theme.headerBg}`}>
+                  <div className={`flex items-center justify-between gap-2 px-4 py-2 sm:px-6 sm:py-2.5 ${theme.headerBg}`}>
                     <span className={`text-xs font-bold tracking-wide ${theme.headerText}`}>
                       {cat}
                     </span>
-                    <span className={`font-mono text-xs font-medium tabular-nums ${theme.headerText}`}>
+                    <span className={`font-mono text-[11px] font-medium tabular-nums sm:text-xs ${theme.headerText}`}>
                       {rows.length} · {formatDisplayDate(activeDate)}
                     </span>
                   </div>
-                  <table className="w-full min-w-[540px] border-collapse text-left text-sm">
-                    <thead>
-                      <tr className={`border-b border-[#E4E7EC] text-[11px] font-semibold text-[#334155] ${theme.subHeaderBg}`}>
-                        <th className="px-6 py-2.5">Full Name</th>
-                        <th className="w-20 px-4 py-2.5 text-right">Age</th>
-                        <th className="w-56 px-4 py-2.5">Gathering</th>
-                        <th className="w-28 px-6 py-2.5 text-right">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#F1F5F9]">
-                      {rows.map((row) => (
-                        <tr
-                          key={row.id}
-                          className="transition-colors hover:bg-[#F8FAFC]"
-                        >
-                          <td className="px-6 py-2.5 font-medium text-[#0F172A]">
+
+                  {/* Mobile fit-to-screen stacked rows */}
+                  <ul className="divide-y divide-[#F1F5F9] sm:hidden">
+                    {rows.map((row) => (
+                      <li
+                        key={row.id}
+                        className="flex items-start justify-between gap-3 px-4 py-3"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="break-words text-sm font-semibold text-[#0F172A]">
                             {row.fullName}
-                          </td>
-                          <td className="px-4 py-2.5 text-right font-mono text-xs text-[#475569] tabular-nums">
-                            {row.age || '—'}
-                          </td>
-                          <td className="px-4 py-2.5 font-mono text-xs text-[#334155]">
+                          </p>
+                          <p className="mt-0.5 font-mono text-xs text-[#475569] tabular-nums">
                             {buildFormattedGatheringVia(row.gathering, row.via)}
-                          </td>
-                          <td className="px-6 py-2.5 text-right">
-                            <div className="inline-flex items-center gap-1">
-                              <button
-                                type="button"
-                                onClick={() => startEdit(row)}
-                                className="rounded p-1.5 text-[#64748B] transition-colors hover:bg-[#E2E8F0] hover:text-[#0F172A]"
-                                aria-label={`Edit ${row.fullName}`}
-                              >
-                                <Pencil className="h-3.5 w-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => onRequestDeleteRecord(row)}
-                                className="rounded p-1.5 text-[#64748B] transition-colors hover:bg-[#FEE2E2] hover:text-[#B91C1C]"
-                                aria-label={`Delete ${row.fullName}`}
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                          </td>
+                            {row.age ? ` · Age ${row.age}` : ''}
+                          </p>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-0.5">
+                          <button
+                            type="button"
+                            onClick={() => startEdit(row)}
+                            className="rounded p-2 text-[#64748B] transition-colors hover:bg-[#E2E8F0] hover:text-[#0F172A]"
+                            aria-label={`Edit ${row.fullName}`}
+                          >
+                            <Pencil className="h-4 w-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onRequestDeleteRecord(row)}
+                            className="rounded p-2 text-[#64748B] transition-colors hover:bg-[#FEE2E2] hover:text-[#B91C1C]"
+                            aria-label={`Delete ${row.fullName}`}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+
+                  {/* Desktop table */}
+                  <div className="hidden overflow-x-auto sm:block">
+                    <table className="w-full border-collapse text-left text-sm">
+                      <thead>
+                        <tr className={`border-b border-[#E4E7EC] text-[11px] font-semibold text-[#334155] ${theme.subHeaderBg}`}>
+                          <th className="px-6 py-2.5">Full Name</th>
+                          <th className="w-20 px-4 py-2.5 text-right">Age</th>
+                          <th className="w-56 px-4 py-2.5">Gathering</th>
+                          <th className="w-28 px-6 py-2.5 text-right">Actions</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody className="divide-y divide-[#F1F5F9]">
+                        {rows.map((row) => (
+                          <tr
+                            key={row.id}
+                            className="transition-colors hover:bg-[#F8FAFC]"
+                          >
+                            <td className="px-6 py-2.5 font-medium text-[#0F172A]">
+                              {row.fullName}
+                            </td>
+                            <td className="px-4 py-2.5 text-right font-mono text-xs text-[#475569] tabular-nums">
+                              {row.age || '—'}
+                            </td>
+                            <td className="px-4 py-2.5 font-mono text-xs text-[#334155]">
+                              {buildFormattedGatheringVia(row.gathering, row.via)}
+                            </td>
+                            <td className="px-6 py-2.5 text-right">
+                              <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => startEdit(row)}
+                                  className="rounded p-1.5 text-[#64748B] transition-colors hover:bg-[#E2E8F0] hover:text-[#0F172A]"
+                                  aria-label={`Edit ${row.fullName}`}
+                                >
+                                  <Pencil className="h-3.5 w-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => onRequestDeleteRecord(row)}
+                                  className="rounded p-1.5 text-[#64748B] transition-colors hover:bg-[#FEE2E2] hover:text-[#B91C1C]"
+                                  aria-label={`Delete ${row.fullName}`}
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               );
             })}

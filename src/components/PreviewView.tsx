@@ -121,15 +121,15 @@ export function PreviewView({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6">
       {/* Preview Toolbar */}
-      <div className="no-print flex flex-wrap items-center justify-between gap-4 rounded-lg border border-[#E4E7EC] bg-white p-4">
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-1 rounded-md bg-[#F1F5F9] p-1">
+      <div className="no-print flex flex-col gap-3 rounded-lg border border-[#E4E7EC] bg-white p-3.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-4 sm:p-4">
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
+          <div className="grid grid-cols-2 gap-1 rounded-md bg-[#F1F5F9] p-1 sm:flex sm:items-center">
             <button
               type="button"
               onClick={() => setSheetTab('ATTENDANCE')}
-              className={`rounded px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+              className={`rounded px-3 py-2 text-xs font-medium transition-colors sm:py-1.5 whitespace-nowrap shrink-0 ${
                 sheetTab === 'ATTENDANCE'
                   ? 'bg-white text-[#0F172A] shadow-sm'
                   : 'text-[#64748B] hover:text-[#0F172A]'
@@ -140,7 +140,7 @@ export function PreviewView({
             <button
               type="button"
               onClick={() => setSheetTab('MASTERLIST')}
-              className={`rounded px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+              className={`rounded px-3 py-2 text-xs font-medium transition-colors sm:py-1.5 whitespace-nowrap shrink-0 ${
                 sheetTab === 'MASTERLIST'
                   ? 'bg-white text-[#0F172A] shadow-sm'
                   : 'text-[#64748B] hover:text-[#0F172A]'
@@ -155,7 +155,7 @@ export function PreviewView({
               aria-label="Preview date"
               value={activeDate}
               onChange={(e) => onChangeDate(e.target.value)}
-              className="h-9 rounded-md border border-[#CBD5E1] bg-white px-3 font-mono text-xs text-[#0F172A] outline-none focus:border-[#1B437A]"
+              className="h-10 w-full rounded-md border border-[#CBD5E1] bg-white px-3 font-mono text-xs text-[#0F172A] outline-none focus:border-[#1B437A] sm:h-9 sm:w-auto"
             >
               {availableDates.map((d) => (
                 <option key={d} value={d}>
@@ -166,11 +166,11 @@ export function PreviewView({
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
           <button
             type="button"
             onClick={handleCopyText}
-            className="inline-flex h-9 items-center gap-1.5 rounded-md border border-[#CBD5E1] bg-white px-3 text-xs font-medium text-[#334155] transition-colors hover:bg-[#F8FAFC] whitespace-nowrap shrink-0"
+            className="inline-flex h-10 items-center justify-center gap-1.5 rounded-md border border-[#CBD5E1] bg-white px-3 text-xs font-medium text-[#334155] transition-colors hover:bg-[#F8FAFC] sm:h-9 whitespace-nowrap shrink-0"
           >
             {copied ? (
               <Check className="h-3.5 w-3.5 text-[#15803D]" />
@@ -183,7 +183,7 @@ export function PreviewView({
           <button
             type="button"
             onClick={handleDownloadCsv}
-            className="inline-flex h-9 items-center gap-1.5 rounded-md border border-[#CBD5E1] bg-white px-3 text-xs font-medium text-[#334155] transition-colors hover:bg-[#F8FAFC] whitespace-nowrap shrink-0"
+            className="inline-flex h-10 items-center justify-center gap-1.5 rounded-md border border-[#CBD5E1] bg-white px-3 text-xs font-medium text-[#334155] transition-colors hover:bg-[#F8FAFC] sm:h-9 whitespace-nowrap shrink-0"
           >
             <Download className="h-3.5 w-3.5" />
             CSV
@@ -192,7 +192,7 @@ export function PreviewView({
           <button
             type="button"
             onClick={handlePrint}
-            className="inline-flex h-9 items-center gap-1.5 rounded-md bg-[#1B437A] px-3.5 text-xs font-medium text-white transition-colors hover:bg-[#153561] whitespace-nowrap shrink-0"
+            className="inline-flex h-10 items-center justify-center gap-1.5 rounded-md bg-[#1B437A] px-3.5 text-xs font-medium text-white transition-colors hover:bg-[#153561] sm:h-9 whitespace-nowrap shrink-0"
           >
             <Printer className="h-3.5 w-3.5" />
             Print
@@ -203,7 +203,7 @@ export function PreviewView({
               href={buildSpreadsheetUrl(activeSheetId)}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-[#1B437A] bg-[#EDF2F8] px-3 text-xs font-medium text-[#1B437A] transition-colors hover:bg-[#E2EAF4] whitespace-nowrap shrink-0"
+              className="inline-flex h-10 items-center justify-center gap-1.5 rounded-md border border-[#1B437A] bg-[#EDF2F8] px-3 text-xs font-medium text-[#1B437A] transition-colors hover:bg-[#E2EAF4] sm:h-9 whitespace-nowrap shrink-0"
             >
               <ExternalLink className="h-3.5 w-3.5" />
               Open GSheet
@@ -213,11 +213,11 @@ export function PreviewView({
       </div>
 
       {/* Printable Sheet Paper Preview */}
-      <div className="print-area mx-auto max-w-3xl rounded-lg border border-[#E4E7EC] bg-white p-8 shadow-sm">
+      <div className="print-area mx-auto max-w-3xl rounded-lg border border-[#E4E7EC] bg-white p-3 shadow-sm sm:p-8">
         {sheetTab === 'ATTENDANCE' ? (
-          <div className="space-y-6">
+          <div className="space-y-4 sm:space-y-6">
             {/* Sheet Title Banner (A1:C1 merged) */}
-            <div className="flex items-center justify-center gap-3 border-2 border-[#122F5C] border-b-[#E5A91C] bg-[#153B70] px-4 py-3 text-center text-base font-bold tracking-wide text-white">
+            <div className="flex items-center justify-center gap-2.5 border-2 border-[#122F5C] border-b-[#E5A91C] bg-[#153B70] px-3 py-2.5 text-center text-xs font-bold tracking-wide text-white sm:gap-3 sm:px-4 sm:py-3 sm:text-base">
               <AppIcon size="sm" />
               <span>{APP_TITLE}</span>
             </div>
@@ -274,12 +274,12 @@ export function PreviewView({
                     ) : (
                       rows.map((rec) => (
                         <tr key={rec.id} className="border-t border-[#CBD5E1]">
-                          <td className="border-r border-[#CBD5E1] px-3 py-2 text-xs font-medium text-[#0F172A]">
+                          <td className="break-words border-r border-[#CBD5E1] px-2 py-2 text-[11px] font-medium text-[#0F172A] sm:px-3 sm:text-xs">
                             {rec.fullName}
                           </td>
                           <td
                             colSpan={2}
-                            className="px-3 py-2 font-mono text-xs text-[#0F172A]"
+                            className="break-words px-2 py-2 font-mono text-[11px] text-[#0F172A] sm:px-3 sm:text-xs"
                           >
                             {buildFormattedGatheringVia(rec.gathering, rec.via)}
                           </td>

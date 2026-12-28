@@ -83,17 +83,17 @@ export function SummaryView({
   const totalCount = filtered.length || 1;
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-5 sm:space-y-8">
       {/* Filter Toolbar */}
-      <section className="rounded-lg border border-[#E4E7EC] bg-white p-5">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex flex-wrap items-center gap-1 rounded-md bg-[#F1F5F9] p-1">
+      <section className="rounded-lg border border-[#E4E7EC] bg-white p-3.5 sm:p-5">
+        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-4">
+          <div className="grid grid-cols-2 gap-1 rounded-md bg-[#F1F5F9] p-1 sm:flex sm:flex-wrap sm:items-center">
             {(['ALL', ...CATEGORIES] as const).map((cat) => (
               <button
                 key={cat}
                 type="button"
                 onClick={() => setCategoryFilter(cat)}
-                className={`rounded px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                className={`rounded px-2.5 py-2 text-xs font-medium transition-colors sm:px-3 sm:py-1.5 whitespace-nowrap shrink-0 ${
                   categoryFilter === cat
                     ? 'bg-white text-[#0F172A] shadow-sm'
                     : 'text-[#64748B] hover:text-[#0F172A]'
@@ -104,12 +104,12 @@ export function SummaryView({
             ))}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center sm:gap-2.5">
             <select
               aria-label="Filter by date"
               value={dateFilter}
               onChange={(e) => setDateFilter(e.target.value)}
-              className="h-9 rounded-md border border-[#CBD5E1] bg-white px-3 font-mono text-xs text-[#0F172A] outline-none focus:border-[#1B437A]"
+              className="h-10 w-full rounded-md border border-[#CBD5E1] bg-white px-2.5 font-mono text-xs text-[#0F172A] outline-none focus:border-[#1B437A] sm:h-9 sm:w-auto sm:px-3"
             >
               <option value="ALL">All Dates</option>
               {availableDates.map((d) => (
@@ -123,7 +123,7 @@ export function SummaryView({
               aria-label="Filter by gathering"
               value={gatheringFilter}
               onChange={(e) => setGatheringFilter(e.target.value)}
-              className="h-9 rounded-md border border-[#CBD5E1] bg-white px-3 text-xs text-[#0F172A] outline-none focus:border-[#1B437A]"
+              className="h-10 w-full rounded-md border border-[#CBD5E1] bg-white px-2.5 text-xs text-[#0F172A] outline-none focus:border-[#1B437A] sm:h-9 sm:w-auto sm:px-3"
             >
               <option value="ALL">All Gatherings</option>
               {GATHERINGS.map((g) => (
@@ -137,7 +137,7 @@ export function SummaryView({
               aria-label="Filter by via"
               value={viaFilter}
               onChange={(e) => setViaFilter(e.target.value)}
-              className="h-9 rounded-md border border-[#CBD5E1] bg-white px-3 text-xs text-[#0F172A] outline-none focus:border-[#1B437A]"
+              className="h-10 w-full rounded-md border border-[#CBD5E1] bg-white px-2.5 text-xs text-[#0F172A] outline-none focus:border-[#1B437A] sm:h-9 sm:w-auto sm:px-3"
             >
               <option value="ALL">All Via</option>
               {VIAS.map((v) => (
@@ -154,7 +154,7 @@ export function SummaryView({
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search name..."
-                className="h-9 w-44 rounded-md border border-[#CBD5E1] bg-white pl-8 pr-3 text-xs text-[#0F172A] placeholder:text-[#94A3B8] outline-none focus:border-[#1B437A]"
+                className="h-10 w-full rounded-md border border-[#CBD5E1] bg-white pl-8 pr-2.5 text-xs text-[#0F172A] placeholder:text-[#94A3B8] outline-none focus:border-[#1B437A] sm:h-9 sm:w-44 sm:pr-3"
               />
             </div>
           </div>
@@ -264,9 +264,9 @@ export function SummaryView({
       </div>
 
       {/* Filtered Attendance Table */}
-      <section className="rounded-lg border border-[#E4E7EC] bg-white">
-        <div className="flex items-center justify-between border-b border-[#E4E7EC] px-6 py-4">
-          <h3 className="text-base font-semibold text-[#0F172A]">
+      <section className="overflow-hidden rounded-lg border border-[#E4E7EC] bg-white">
+        <div className="flex items-center justify-between gap-2 border-b border-[#E4E7EC] px-4 py-3.5 sm:px-6 sm:py-4">
+          <h3 className="text-sm font-semibold text-[#0F172A] sm:text-base">
             Attendance Records ({filtered.length})
           </h3>
           {dateFilter !== 'ALL' && (
@@ -281,7 +281,7 @@ export function SummaryView({
         </div>
 
         {filtered.length === 0 ? (
-          <div className="px-6 py-12 text-center">
+          <div className="px-4 py-12 text-center sm:px-6">
             <p className="text-sm font-medium text-[#334155]">
               No matching attendance entries
             </p>
@@ -290,54 +290,88 @@ export function SummaryView({
             </p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[640px] border-collapse text-left text-sm">
-              <thead>
-                <tr className="border-b border-[#E4E7EC] bg-[#F8FAFC] text-[11px] font-semibold text-[#475569]">
-                  <th className="w-32 px-6 py-2.5">Date</th>
-                  <th className="px-4 py-2.5">Full Name</th>
-                  <th className="w-20 px-4 py-2.5 text-right">Age</th>
-                  <th className="w-28 px-4 py-2.5">Category</th>
-                  <th className="w-48 px-4 py-2.5">Gathering</th>
-                  <th className="w-16 px-6 py-2.5 text-right">Delete</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#F1F5F9]">
-                {filtered.map((row) => (
-                  <tr
-                    key={row.id}
-                    className="transition-colors hover:bg-[#F8FAFC]"
-                  >
-                    <td className="px-6 py-2.5 font-mono text-xs text-[#475569] tabular-nums">
-                      {formatDisplayDate(row.date)}
-                    </td>
-                    <td className="px-4 py-2.5 font-medium text-[#0F172A]">
+          <>
+            {/* Mobile fit-to-screen stacked rows */}
+            <ul className="divide-y divide-[#F1F5F9] sm:hidden">
+              {filtered.map((row) => (
+                <li
+                  key={row.id}
+                  className="flex items-start justify-between gap-3 px-4 py-3"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="break-words text-sm font-semibold text-[#0F172A]">
                       {row.fullName}
-                    </td>
-                    <td className="px-4 py-2.5 text-right font-mono text-xs text-[#475569] tabular-nums">
-                      {row.age || '—'}
-                    </td>
-                    <td className="px-4 py-2.5 text-xs font-medium text-[#334155]">
-                      {row.category}
-                    </td>
-                    <td className="px-4 py-2.5 font-mono text-xs text-[#334155]">
-                      {buildFormattedGatheringVia(row.gathering, row.via)}
-                    </td>
-                    <td className="px-6 py-2.5 text-right">
-                      <button
-                        type="button"
-                        onClick={() => onRequestDeleteRecord(row)}
-                        className="rounded p-1.5 text-[#64748B] transition-colors hover:bg-[#FEE2E2] hover:text-[#B91C1C]"
-                        aria-label={`Delete ${row.fullName}`}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </td>
+                    </p>
+                    <p className="mt-0.5 font-mono text-xs text-[#334155] tabular-nums">
+                      {row.category} · {buildFormattedGatheringVia(row.gathering, row.via)}
+                    </p>
+                    <p className="mt-0.5 font-mono text-[11px] text-[#64748B] tabular-nums">
+                      {formatDisplayDate(row.date)}
+                      {row.age ? ` · Age ${row.age}` : ''}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onRequestDeleteRecord(row)}
+                    className="shrink-0 rounded p-2 text-[#64748B] transition-colors hover:bg-[#FEE2E2] hover:text-[#B91C1C]"
+                    aria-label={`Delete ${row.fullName}`}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+
+            {/* Desktop table */}
+            <div className="hidden overflow-x-auto sm:block">
+              <table className="w-full border-collapse text-left text-sm">
+                <thead>
+                  <tr className="border-b border-[#E4E7EC] bg-[#F8FAFC] text-[11px] font-semibold text-[#475569]">
+                    <th className="w-32 px-6 py-2.5">Date</th>
+                    <th className="px-4 py-2.5">Full Name</th>
+                    <th className="w-20 px-4 py-2.5 text-right">Age</th>
+                    <th className="w-28 px-4 py-2.5">Category</th>
+                    <th className="w-48 px-4 py-2.5">Gathering</th>
+                    <th className="w-16 px-6 py-2.5 text-right">Delete</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-[#F1F5F9]">
+                  {filtered.map((row) => (
+                    <tr
+                      key={row.id}
+                      className="transition-colors hover:bg-[#F8FAFC]"
+                    >
+                      <td className="px-6 py-2.5 font-mono text-xs text-[#475569] tabular-nums">
+                        {formatDisplayDate(row.date)}
+                      </td>
+                      <td className="px-4 py-2.5 font-medium text-[#0F172A]">
+                        {row.fullName}
+                      </td>
+                      <td className="px-4 py-2.5 text-right font-mono text-xs text-[#475569] tabular-nums">
+                        {row.age || '—'}
+                      </td>
+                      <td className="px-4 py-2.5 text-xs font-medium text-[#334155]">
+                        {row.category}
+                      </td>
+                      <td className="px-4 py-2.5 font-mono text-xs text-[#334155]">
+                        {buildFormattedGatheringVia(row.gathering, row.via)}
+                      </td>
+                      <td className="px-6 py-2.5 text-right">
+                        <button
+                          type="button"
+                          onClick={() => onRequestDeleteRecord(row)}
+                          className="rounded p-1.5 text-[#64748B] transition-colors hover:bg-[#FEE2E2] hover:text-[#B91C1C]"
+                          aria-label={`Delete ${row.fullName}`}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </section>
     </div>
