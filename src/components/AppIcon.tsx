@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { ClipboardCheck } from 'lucide-react';
 import { APP_TITLE } from '../types/attendance';
+import appIconImg from '../assets/images/mcgi_kt_icon_1798420307543.jpg';
 
-export const APP_ICON_PATH = '/src/assets/images/mcgi_kt_icon_1798420307543.jpg';
+export const APP_ICON_PATH = appIconImg;
 
 interface AppIconProps {
   size?: 'sm' | 'md' | 'lg' | 'xl';
