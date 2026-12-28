@@ -502,6 +502,46 @@ export default function App() {
     setHasUnsavedChanges(true);
   };
 
+  const handleSaveBulkRecords = (
+    entries: Array<Omit<AttendanceRecord, 'id'>>,
+    alsoSaveToMasterlist: boolean
+  ) => {
+    if (entries.length === 0) return;
+    const withIds: AttendanceRecord[] = entries.map((entry) => ({
+      ...entry,
+      id: createRecordId(),
+    }));
+    setRecords((prev) => [...prev, ...withIds]);
+
+    let addedToMaster = 0;
+    if (alsoSaveToMasterlist) {
+      setMasterlist((prev) => {
+        const seen = new Set(prev.map((m) => normalizeName(m.fullName)));
+        const nextMembers: MasterlistMember[] = [];
+        for (const entry of entries) {
+          const norm = normalizeName(entry.fullName);
+          if (!norm || seen.has(norm)) continue;
+          seen.add(norm);
+          nextMembers.push({
+            id: createRecordId(),
+            fullName: norm,
+            age: entry.age,
+            category: entry.category,
+          });
+        }
+        addedToMaster = nextMembers.length;
+        return nextMembers.length > 0 ? [...prev, ...nextMembers] : prev;
+      });
+    }
+
+    setHasUnsavedChanges(true);
+    showToast(
+      addedToMaster > 0
+        ? `Added ${entries.length} attendance entries (${addedToMaster} saved to Masterlist).`
+        : `Added ${entries.length} attendance entries.`
+    );
+  };
+
   const requestDeleteRecord = (record: AttendanceRecord) => {
     setConfirmModal({
       title: 'Delete attendance entry?',
@@ -946,6 +986,7 @@ export default function App() {
                   records={records}
                   masterlist={masterlist}
                   onSaveRecord={handleSaveRecord}
+                  onSaveBulkRecords={handleSaveBulkRecords}
                   onRequestDeleteRecord={requestDeleteRecord}
                 />
               )}

@@ -275,10 +275,10 @@ export async function loadSpreadsheetData(
 
   const ranges: string[] = [];
   if (existingTitles.has(SHEET_TAB_LOG)) {
-    ranges.push(`'${SHEET_TAB_LOG}'!A1:G2000`);
+    ranges.push(`'${SHEET_TAB_LOG}'!A1:G20000`);
   }
   if (existingTitles.has(SHEET_TAB_MASTERLIST)) {
-    ranges.push(`'${SHEET_TAB_MASTERLIST}'!A1:B1000`);
+    ranges.push(`'${SHEET_TAB_MASTERLIST}'!A1:B5000`);
   }
 
   if (ranges.length === 0) {

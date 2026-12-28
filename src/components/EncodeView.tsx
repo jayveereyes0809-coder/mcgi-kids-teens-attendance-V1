@@ -25,7 +25,60 @@ interface EncodeViewProps {
     editingId: string | null,
     alsoSaveToMasterlist: boolean
   ) => void;
+  onSaveBulkRecords: (
+    entries: Array<Omit<AttendanceRecord, 'id'>>,
+    alsoSaveToMasterlist: boolean
+  ) => void;
   onRequestDeleteRecord: (record: AttendanceRecord) => void;
+}
+
+interface ParsedBulkLine {
+  fullName: string;
+  age: string;
+  category: Category;
+  matchedMasterlist: boolean;
+  ageFromMasterlist: boolean;
+}
+
+function parseBulkLine(
+  rawLine: string,
+  fallbackCategory: Category,
+  useMasterlistCategory: boolean,
+  masterlistMap: Map<string, MasterlistMember>
+): ParsedBulkLine | null {
+  // Remove leading numbering or bullet symbols when pasting from Messenger/Viber.
+  let cleaned = rawLine.trim().replace(/^(\d+[.)]\s+|[-*•]\s+)/, '').trim();
+  if (!cleaned) return null;
+
+  let namePart = cleaned;
+  let agePart = '';
+
+  // Support "NAME, 14" | "NAME | 14" | "NAME\t14" | "NAME - 14"
+  const delimMatch = cleaned.match(/^(.+?)(?:\s*[,|\t]\s*|\s+-\s+)(\d{1,2})\s*$/);
+  if (delimMatch) {
+    namePart = delimMatch[1].trim();
+    agePart = delimMatch[2].trim();
+  } else {
+    // Also support trailing comma with blank age e.g. "NAME,"
+    namePart = cleaned.replace(/[,|]\s*$/, '').trim();
+  }
+
+  const normalized = normalizeName(namePart);
+  if (!normalized) return null;
+
+  const matched = masterlistMap.get(normalized);
+  const resolvedAge = agePart || matched?.age || '';
+  const ageFromMasterlist = !agePart && Boolean(matched?.age);
+  const resolvedCategory =
+    matched && useMasterlistCategory ? matched.category : fallbackCategory;
+
+  return {
+    fullName: normalized,
+    age: resolvedAge,
+    category: resolvedCategory,
+    matchedMasterlist: Boolean(matched),
+    ageFromMasterlist,
+  };
 }
 
 export function EncodeView({
@@ -34,18 +87,46 @@ export function EncodeView({
   records,
   masterlist,
   onSaveRecord,
+  onSaveBulkRecords,
   onRequestDeleteRecord,
 }: EncodeViewProps) {
+  const [encodeMode, setEncodeMode] = useState<'single' | 'bulk'>('single');
   const [nameInput, setNameInput] = useState('');
   const [ageInput, setAgeInput] = useState('');
   const [category, setCategory] = useState<Category>('TEENS');
   const [gathering, setGathering] = useState<Gathering>('PM');
   const [via, setVia] = useState<Via>('LOKAL');
   const [alsoSaveMasterlist, setAlsoSaveMasterlist] = useState(true);
+  const [useMasterlistCategory, setUseMasterlistCategory] = useState(true);
+  const [bulkText, setBulkText] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [showDropdown, setShowDropdown] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const nameRef = useRef<HTMLInputElement | null>(null);
+
+  const masterlistMap = useMemo(() => {
+    const map = new Map<string, MasterlistMember>();
+    masterlist.forEach((m) => {
+      map.set(normalizeName(m.fullName), m);
+    });
+    return map;
+  }, [masterlist]);
+
+  const parsedBulkLines = useMemo(() => {
+    if (!bulkText.trim()) return [];
+    const results: ParsedBulkLine[] = [];
+    bulkText.split(/\r?\n/).forEach((line) => {
+      const parsed = parseBulkLine(line, category, useMasterlistCategory, masterlistMap);
+      if (parsed) results.push(parsed);
+    });
+    return results;
+  }, [bulkText, category, useMasterlistCategory, masterlistMap]);
+
+  const bulkStats = useMemo(() => {
+    const matched = parsedBulkLines.filter((p) => p.matchedMasterlist).length;
+    const newOnes = parsedBulkLines.length - matched;
+    return { matched, newOnes };
+  }, [parsedBulkLines]);
 
   const dateRecords = useMemo(
     () => records.filter((r) => r.date === activeDate),
@@ -123,6 +204,7 @@ export function EncodeView({
   };
 
   const startEdit = (record: AttendanceRecord) => {
+    setEncodeMode('single');
     setEditingId(record.id);
     onChangeDate(record.date);
     setNameInput(record.fullName);
@@ -133,6 +215,38 @@ export function EncodeView({
     setFormError(null);
     nameRef.current?.focus();
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleBulkSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeDate) {
+      setFormError('Please choose an attendance date.');
+      return;
+    }
+    if (parsedBulkLines.length === 0) {
+      setFormError('Please enter at least one name (one per line).');
+      return;
+    }
+
+    onSaveBulkRecords(
+      parsedBulkLines.map((p) => ({
+        date: activeDate,
+        fullName: p.fullName,
+        age: p.age,
+        category: p.category,
+        gathering,
+        via,
+      })),
+      alsoSaveMasterlist
+    );
+    setBulkText('');
+    setFormError(null);
+  };
+
+  const appendMemberToBulk = (member: MasterlistMember) => {
+    const line = member.age ? `${member.fullName}, ${member.age}` : member.fullName;
+    setBulkText((prev) => (prev.trim() ? `${prev.trimEnd()}\n${line}` : line));
+    setFormError(null);
   };
 
   const countsByCategory = useMemo(() => {
@@ -147,16 +261,19 @@ export function EncodeView({
     <div className="space-y-5 sm:space-y-8">
       {/* Encoding Form */}
       <section className="rounded-lg border border-[#E4E7EC] bg-white p-4 sm:p-6">
-        <div className="flex flex-wrap items-baseline justify-between gap-4 border-b border-[#E4E7EC] pb-4">
+        <div className="flex flex-col gap-3 border-b border-[#E4E7EC] pb-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 className="text-lg font-semibold text-[#0F172A]">
               {editingId ? 'Edit Attendance Entry' : 'Encode Attendance'}
             </h2>
             <p className="mt-1 text-xs text-[#64748B]">
-              Type a full name or pick from your Masterlist to auto-fill age and category.
+              {encodeMode === 'single'
+                ? 'Type a full name or pick from your Masterlist to auto-fill age and category.'
+                : 'Paste multiple names (one per line). Format: NAME, AGE or just NAME.'}
             </p>
           </div>
-          {editingId && (
+
+          {editingId ? (
             <button
               type="button"
               onClick={() => resetForm(true)}
@@ -165,9 +282,247 @@ export function EncodeView({
               <X className="h-3.5 w-3.5" />
               Cancel edit
             </button>
+          ) : (
+            <div className="grid grid-cols-2 gap-1 rounded-md bg-[#F1F5F9] p-1 sm:flex sm:shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setEncodeMode('single');
+                  setFormError(null);
+                }}
+                className={`rounded px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                  encodeMode === 'single'
+                    ? 'bg-white text-[#122F5C] shadow-sm'
+                    : 'text-[#64748B] hover:text-[#0F172A]'
+                }`}
+              >
+                Single Add
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setEncodeMode('bulk');
+                  setFormError(null);
+                }}
+                className={`rounded px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                  encodeMode === 'bulk'
+                    ? 'bg-white text-[#122F5C] shadow-sm'
+                    : 'text-[#64748B] hover:text-[#0F172A]'
+                }`}
+              >
+                Bulk Add
+              </button>
+            </div>
           )}
         </div>
 
+        {encodeMode === 'bulk' && !editingId ? (
+          <form onSubmit={handleBulkSubmit} className="mt-5 space-y-5">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-12">
+              <div className="sm:col-span-3">
+                <label
+                  htmlFor="bulk-date"
+                  className="mb-1.5 block text-xs font-medium text-[#334155]"
+                >
+                  Date
+                </label>
+                <input
+                  id="bulk-date"
+                  type="date"
+                  value={activeDate}
+                  onChange={(e) => onChangeDate(e.target.value)}
+                  required
+                  className="h-10 w-full rounded-md border border-[#CBD5E1] bg-white px-3 font-mono text-sm text-[#0F172A] outline-none transition-colors focus:border-[#1B437A] focus:ring-2 focus:ring-[#1B437A]/15"
+                />
+              </div>
+
+              <div className="sm:col-span-3">
+                <label
+                  htmlFor="bulk-category"
+                  className="mb-1.5 block text-xs font-medium text-[#334155]"
+                >
+                  Default Category
+                </label>
+                <select
+                  id="bulk-category"
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value as Category)}
+                  className="h-10 w-full rounded-md border border-[#CBD5E1] bg-white px-3 text-sm text-[#0F172A] outline-none transition-colors focus:border-[#1B437A] focus:ring-2 focus:ring-[#1B437A]/15"
+                >
+                  {CATEGORIES.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="sm:col-span-4">
+                <label
+                  htmlFor="bulk-gathering"
+                  className="mb-1.5 block text-xs font-medium text-[#334155]"
+                >
+                  Gathering
+                </label>
+                <select
+                  id="bulk-gathering"
+                  value={gathering}
+                  onChange={(e) => setGathering(e.target.value as Gathering)}
+                  className="h-10 w-full rounded-md border border-[#CBD5E1] bg-white px-3 text-sm text-[#0F172A] outline-none transition-colors focus:border-[#1B437A] focus:ring-2 focus:ring-[#1B437A]/15"
+                >
+                  {GATHERINGS.map((g) => (
+                    <option key={g} value={g}>
+                      {g}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="sm:col-span-2">
+                <label
+                  htmlFor="bulk-via"
+                  className="mb-1.5 block text-xs font-medium text-[#334155]"
+                >
+                  Via
+                </label>
+                <select
+                  id="bulk-via"
+                  value={via}
+                  onChange={(e) => setVia(e.target.value as Via)}
+                  className="h-10 w-full rounded-md border border-[#CBD5E1] bg-white px-3 text-sm text-[#0F172A] outline-none transition-colors focus:border-[#1B437A] focus:ring-2 focus:ring-[#1B437A]/15"
+                >
+                  {VIAS.map((v) => (
+                    <option key={v} value={v}>
+                      {v}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                <label
+                  htmlFor="bulk-names"
+                  className="block text-xs font-medium text-[#334155]"
+                >
+                  Names List (1 person per line)
+                </label>
+                <span className="font-mono text-[11px] text-[#64748B] tabular-nums">
+                  {parsedBulkLines.length > 0
+                    ? `${parsedBulkLines.length} ready · ${bulkStats.matched} in Masterlist · ${bulkStats.newOnes} new`
+                    : 'Example: PRINCESS, 14'}
+                </span>
+              </div>
+              <textarea
+                id="bulk-names"
+                rows={6}
+                value={bulkText}
+                onChange={(e) => {
+                  setBulkText(e.target.value);
+                  setFormError(null);
+                }}
+                placeholder={`PRINCESS, 14\nMARK, 11\nJOSHUA (auto-fills age if in Masterlist)`}
+                className="w-full rounded-md border border-[#CBD5E1] bg-white px-3 py-2.5 font-mono text-sm leading-relaxed text-[#0F172A] uppercase placeholder:normal-case placeholder:text-[#94A3B8] outline-none transition-colors focus:border-[#1B437A] focus:ring-2 focus:ring-[#1B437A]/15"
+              />
+            </div>
+
+            {/* Quick Tap from Masterlist */}
+            {masterlist.length > 0 && (
+              <div>
+                <p className="mb-2 text-[11px] font-medium text-[#64748B]">
+                  Quick tap to add from Masterlist:
+                </p>
+                <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto rounded-md border border-[#E4E7EC] bg-[#F8FAFC] p-2">
+                  {masterlist
+                    .slice()
+                    .sort((a, b) => a.fullName.localeCompare(b.fullName))
+                    .map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => appendMemberToBulk(m)}
+                        className="rounded border border-[#CBD5E1] bg-white px-2.5 py-1 text-[11px] font-medium text-[#334155] transition-colors hover:border-[#1B437A] hover:bg-[#EDF2F8] hover:text-[#1B437A]"
+                      >
+                        + {m.fullName}
+                        {m.age ? ` (${m.age})` : ''}
+                      </button>
+                    ))}
+                </div>
+              </div>
+            )}
+
+            {/* Live Parsed Preview */}
+            {parsedBulkLines.length > 0 && (
+              <div className="overflow-hidden rounded-md border border-[#E4E7EC]">
+                <div className="bg-[#F8FAFC] px-3 py-2 text-[11px] font-semibold text-[#475569]">
+                  Preview ({parsedBulkLines.length})
+                </div>
+                <ul className="max-h-48 divide-y divide-[#F1F5F9] overflow-y-auto bg-white text-xs">
+                  {parsedBulkLines.map((p, idx) => (
+                    <li
+                      key={`${p.fullName}_${idx}`}
+                      className="flex flex-wrap items-center justify-between gap-2 px-3 py-2"
+                    >
+                      <span className="font-semibold text-[#0F172A]">
+                        {idx + 1}. {p.fullName}
+                      </span>
+                      <span className="font-mono text-[11px] text-[#475569] tabular-nums">
+                        {p.age ? `Age ${p.age}` : 'No age'} · {p.category} ·{' '}
+                        {p.matchedMasterlist
+                          ? p.ageFromMasterlist
+                            ? 'Auto-filled from Masterlist'
+                            : 'In Masterlist'
+                          : 'New'}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            <div className="flex flex-col gap-3 border-t border-[#E4E7EC] pt-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+              <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-4">
+                <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-[#475569]">
+                  <input
+                    type="checkbox"
+                    checked={useMasterlistCategory}
+                    onChange={(e) => setUseMasterlistCategory(e.target.checked)}
+                    className="h-4 w-4 rounded border-[#CBD5E1] text-[#1B437A] accent-[#1B437A]"
+                  />
+                  <span>Use Masterlist category if found</span>
+                </label>
+
+                <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-[#475569]">
+                  <input
+                    type="checkbox"
+                    checked={alsoSaveMasterlist}
+                    onChange={(e) => setAlsoSaveMasterlist(e.target.checked)}
+                    className="h-4 w-4 rounded border-[#CBD5E1] text-[#1B437A] accent-[#1B437A]"
+                  />
+                  <UserPlus className="h-3.5 w-3.5 text-[#64748B]" />
+                  <span>Also save new names to Masterlist</span>
+                </label>
+              </div>
+
+              <button
+                type="submit"
+                className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-md bg-[#1B437A] px-5 text-sm font-medium text-white transition-colors hover:bg-[#153561] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B437A]/30 sm:h-10 sm:w-auto whitespace-nowrap shrink-0"
+              >
+                <Plus className="h-4 w-4" />
+                {parsedBulkLines.length > 0
+                  ? `Add ${parsedBulkLines.length} Entries`
+                  : 'Add Entries'}
+              </button>
+            </div>
+
+            {formError && (
+              <p className="text-sm text-[#B91C1C]" role="alert">
+                {formError}
+              </p>
+            )}
+          </form>
+        ) : (
         <form onSubmit={handleSubmit} className="mt-5 space-y-5">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-12">
             <div className="sm:col-span-3">
@@ -356,6 +711,7 @@ export function EncodeView({
             </p>
           )}
         </form>
+        )}
       </section>
 
       {/* Active Date Encoded List */}
