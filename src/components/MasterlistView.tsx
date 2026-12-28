@@ -1,0 +1,284 @@
+import { useMemo, useState } from 'react';
+import { Pencil, Plus, Search, Trash2, X } from 'lucide-react';
+import {
+  CATEGORIES,
+  CATEGORY_THEMES,
+  Category,
+  MasterlistMember,
+  normalizeName,
+} from '../types/attendance';
+
+interface MasterlistViewProps {
+  masterlist: MasterlistMember[];
+  onSaveMember: (
+    data: Omit<MasterlistMember, 'id'>,
+    editingId: string | null
+  ) => void;
+  onRequestDeleteMember: (member: MasterlistMember) => void;
+}
+
+export function MasterlistView({
+  masterlist,
+  onSaveMember,
+  onRequestDeleteMember,
+}: MasterlistViewProps) {
+  const [name, setName] = useState('');
+  const [age, setAge] = useState('');
+  const [category, setCategory] = useState<Category>('TEENS');
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+  const [error, setError] = useState<string | null>(null);
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const normalized = normalizeName(name);
+    if (!normalized) {
+      setError('Please enter a full name.');
+      return;
+    }
+    const duplicate = masterlist.find(
+      (m) => normalizeName(m.fullName) === normalized && m.id !== editingId
+    );
+    if (duplicate) {
+      setError(`${normalized} is already in the Masterlist (${duplicate.category}).`);
+      return;
+    }
+    onSaveMember({ fullName: normalized, age: age.trim(), category }, editingId);
+    setName('');
+    setAge('');
+    setEditingId(null);
+    setError(null);
+  };
+
+  const startEdit = (member: MasterlistMember) => {
+    setEditingId(member.id);
+    setName(member.fullName);
+    setAge(member.age);
+    setCategory(member.category);
+    setError(null);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return masterlist
+      .filter((m) => !q || m.fullName.toLowerCase().includes(q))
+      .sort((a, b) => a.fullName.localeCompare(b.fullName));
+  }, [masterlist, search]);
+
+  return (
+    <div className="space-y-8">
+      {/* Add/Edit Member Form */}
+      <section className="rounded-lg border border-[#E4E7EC] bg-white p-6">
+        <div className="flex items-baseline justify-between gap-4 border-b border-[#E4E7EC] pb-4">
+          <div>
+            <h2 className="text-lg font-semibold text-[#0F172A]">
+              {editingId ? 'Edit Masterlist Member' : 'Add to Masterlist'}
+            </h2>
+            <p className="mt-1 text-xs text-[#64748B]">
+              Saved members auto-complete name, age, and category while encoding attendance.
+            </p>
+          </div>
+          {editingId && (
+            <button
+              type="button"
+              onClick={() => {
+                setEditingId(null);
+                setName('');
+                setAge('');
+                setError(null);
+              }}
+              className="inline-flex items-center gap-1 text-xs font-medium text-[#64748B] hover:text-[#0F172A]"
+            >
+              <X className="h-3.5 w-3.5" />
+              Cancel
+            </button>
+          )}
+        </div>
+
+        <form onSubmit={handleSubmit} className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-12">
+          <div className="sm:col-span-5">
+            <label
+              htmlFor="ml-name"
+              className="mb-1.5 block text-xs font-medium text-[#334155]"
+            >
+              Name
+            </label>
+            <input
+              id="ml-name"
+              type="text"
+              value={name}
+              onChange={(e) => {
+                setName(e.target.value);
+                setError(null);
+              }}
+              placeholder="e.g. Princess Dela Cruz"
+              className="h-10 w-full rounded-md border border-[#CBD5E1] bg-white px-3 text-sm text-[#0F172A] uppercase placeholder:normal-case placeholder:text-[#94A3B8] outline-none focus:border-[#1B437A] focus:ring-2 focus:ring-[#1B437A]/15"
+            />
+          </div>
+
+          <div className="sm:col-span-2">
+            <label
+              htmlFor="ml-age"
+              className="mb-1.5 block text-xs font-medium text-[#334155]"
+            >
+              Age
+            </label>
+            <input
+              id="ml-age"
+              type="number"
+              min={0}
+              max={99}
+              value={age}
+              onChange={(e) => setAge(e.target.value)}
+              placeholder="Age"
+              className="h-10 w-full rounded-md border border-[#CBD5E1] bg-white px-3 font-mono text-sm text-[#0F172A] tabular-nums placeholder:font-sans placeholder:text-[#94A3B8] outline-none focus:border-[#1B437A] focus:ring-2 focus:ring-[#1B437A]/15"
+            />
+          </div>
+
+          <div className="sm:col-span-3">
+            <label
+              htmlFor="ml-cat"
+              className="mb-1.5 block text-xs font-medium text-[#334155]"
+            >
+              Category
+            </label>
+            <select
+              id="ml-cat"
+              value={category}
+              onChange={(e) => setCategory(e.target.value as Category)}
+              className="h-10 w-full rounded-md border border-[#CBD5E1] bg-white px-3 text-sm text-[#0F172A] outline-none focus:border-[#1B437A] focus:ring-2 focus:ring-[#1B437A]/15"
+            >
+              {CATEGORIES.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex items-end sm:col-span-2">
+            <button
+              type="submit"
+              className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-md bg-[#1B437A] px-4 text-sm font-medium text-white transition-colors hover:bg-[#153561] whitespace-nowrap shrink-0"
+            >
+              <Plus className="h-4 w-4" />
+              {editingId ? 'Save' : 'Add'}
+            </button>
+          </div>
+        </form>
+
+        {error && (
+          <p className="mt-3 text-sm text-[#B91C1C]" role="alert">
+            {error}
+          </p>
+        )}
+      </section>
+
+      {/* Directory Grouped by Category */}
+      <section className="rounded-lg border border-[#E4E7EC] bg-white">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E4E7EC] px-6 py-4">
+          <div>
+            <h3 className="text-base font-semibold text-[#0F172A]">
+              Masterlist Directory ({masterlist.length})
+            </h3>
+            <p className="mt-0.5 text-xs text-[#64748B]">
+              Syncs to the MASTERLIST tab separated by Teens, Senior, and Junior.
+            </p>
+          </div>
+
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#94A3B8]" />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search masterlist..."
+              className="h-9 w-52 rounded-md border border-[#CBD5E1] bg-white pl-8 pr-3 text-xs text-[#0F172A] placeholder:text-[#94A3B8] outline-none focus:border-[#1B437A]"
+            />
+          </div>
+        </div>
+
+        {masterlist.length === 0 ? (
+          <div className="px-6 py-14 text-center">
+            <p className="text-sm font-medium text-[#334155]">
+              Your Masterlist is empty
+            </p>
+            <p className="mt-1 text-xs text-[#64748B]">
+              Add members above or enable “Also save new name to Masterlist” when encoding attendance.
+            </p>
+          </div>
+        ) : (
+          <div className="divide-y divide-[#E4E7EC]">
+            {CATEGORIES.map((cat) => {
+              const members = filtered.filter((m) => m.category === cat);
+              const theme = CATEGORY_THEMES[cat];
+              return (
+                <div key={cat}>
+                  <div className={`flex items-center justify-between px-6 py-2.5 ${theme.headerBg}`}>
+                    <span className={`text-xs font-bold tracking-wide ${theme.headerText}`}>
+                      {cat}
+                    </span>
+                    <span className={`font-mono text-xs font-medium tabular-nums ${theme.headerText}`}>
+                      {members.length}
+                    </span>
+                  </div>
+                  {members.length === 0 ? (
+                    <p className="px-6 py-4 text-xs text-[#94A3B8]">
+                      No members in {cat}.
+                    </p>
+                  ) : (
+                    <table className="w-full border-collapse text-left text-sm">
+                      <thead>
+                        <tr className={`border-b border-[#E4E7EC] text-[11px] font-semibold text-[#334155] ${theme.subHeaderBg}`}>
+                          <th className="px-6 py-2">Name</th>
+                          <th className="w-24 px-4 py-2 text-right">Age</th>
+                          <th className="w-28 px-6 py-2 text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#F1F5F9]">
+                        {members.map((m) => (
+                          <tr
+                            key={m.id}
+                            className="transition-colors hover:bg-[#F8FAFC]"
+                          >
+                            <td className="px-6 py-2.5 font-medium text-[#0F172A]">
+                              {m.fullName}
+                            </td>
+                            <td className="px-4 py-2.5 text-right font-mono text-xs text-[#475569] tabular-nums">
+                              {m.age || '—'}
+                            </td>
+                            <td className="px-6 py-2.5 text-right">
+                              <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => startEdit(m)}
+                                  className="rounded p-1.5 text-[#64748B] transition-colors hover:bg-[#E2E8F0] hover:text-[#0F172A]"
+                                  aria-label={`Edit ${m.fullName}`}
+                                >
+                                  <Pencil className="h-3.5 w-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => onRequestDeleteMember(m)}
+                                  className="rounded p-1.5 text-[#64748B] transition-colors hover:bg-[#FEE2E2] hover:text-[#B91C1C]"
+                                  aria-label={`Delete ${m.fullName}`}
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

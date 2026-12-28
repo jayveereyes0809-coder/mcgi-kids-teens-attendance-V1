@@ -1,0 +1,912 @@
+import { useCallback, useEffect, useState } from 'react';
+import { User } from 'firebase/auth';
+import {
+  BarChart3,
+  ClipboardEdit,
+  ExternalLink,
+  FilePlus2,
+  FileSpreadsheet,
+  LogOut,
+  Printer,
+  RefreshCw,
+  UploadCloud,
+  Users,
+} from 'lucide-react';
+import {
+  clearCachedToken,
+  googleSignIn,
+  initAuth,
+  logout,
+} from './lib/auth';
+import {
+  WorkspaceAuthError,
+  buildSpreadsheetUrl,
+  clearSavedPrioritySheetId,
+  createAttendanceSpreadsheet,
+  findExistingAttendanceSheets,
+  getSavedPrioritySheetId,
+  loadSpreadsheetData,
+  savePrioritySheetId,
+  syncSpreadsheetData,
+} from './lib/googleSheets';
+import {
+  APP_TITLE,
+  AppView,
+  AttendanceRecord,
+  MasterlistMember,
+  SheetFileInfo,
+  createRecordId,
+  formatDisplayDate,
+  getTodayISO,
+  normalizeName,
+} from './types/attendance';
+import { SignedOutLanding } from './components/SignedOutLanding';
+import { EncodeView } from './components/EncodeView';
+import { SummaryView } from './components/SummaryView';
+import { PreviewView } from './components/PreviewView';
+import { MasterlistView } from './components/MasterlistView';
+import { ConfirmModal } from './components/ConfirmModal';
+import { AppIcon } from './components/AppIcon';
+
+interface ModalState {
+  title: string;
+  description: string;
+  details?: string[];
+  confirmLabel: string;
+  destructive?: boolean;
+  onConfirm: () => Promise<void> | void;
+}
+
+export default function App() {
+  const [isCheckingAuth, setIsCheckingAuth] = useState(true);
+  const [needsAuth, setNeedsAuth] = useState(true);
+  const [user, setUser] = useState<User | null>(null);
+  const [token, setToken] = useState<string | null>(null);
+  const [isLoggingIn, setIsLoggingIn] = useState(false);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
+
+  const [view, setView] = useState<AppView>('encode');
+  const [activeDate, setActiveDate] = useState<string>(getTodayISO);
+
+  // Sheet & workspace data
+  const [availableSheets, setAvailableSheets] = useState<SheetFileInfo[]>([]);
+  const [activeSheet, setActiveSheet] = useState<SheetFileInfo | null>(null);
+  const [isLoadingSheet, setIsLoadingSheet] = useState(false);
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [isCreatingSheet, setIsCreatingSheet] = useState(false);
+  const [newSheetTitle, setNewSheetTitle] = useState(APP_TITLE);
+
+  const [records, setRecords] = useState<AttendanceRecord[]>([]);
+  const [masterlist, setMasterlist] = useState<MasterlistMember[]>([]);
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [bannerError, setBannerError] = useState<string | null>(null);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [confirmModal, setConfirmModal] = useState<ModalState | null>(null);
+  const [isModalBusy, setIsModalBusy] = useState(false);
+
+  const userKey = user?.email || user?.uid || 'default';
+
+  const showToast = useCallback((msg: string) => {
+    setToastMessage(msg);
+    setTimeout(() => {
+      setToastMessage((prev) => (prev === msg ? null : prev));
+    }, 3200);
+  }, []);
+
+  const handleAuthExpired = useCallback(() => {
+    clearCachedToken();
+    setToken(null);
+    setNeedsAuth(true);
+    setAuthNotice('Your Google session expired. Please sign in again to continue.');
+  }, []);
+
+  const loadWorkspaceForUser = useCallback(
+    async (accessToken: string, signedInUser: User) => {
+      const key = signedInUser.email || signedInUser.uid || 'default';
+      setIsLoadingSheet(true);
+      setBannerError(null);
+
+      try {
+        const sheets = await findExistingAttendanceSheets(accessToken);
+        setAvailableSheets(sheets);
+
+        const savedId = getSavedPrioritySheetId(key);
+        let target: SheetFileInfo | null = null;
+
+        if (savedId) {
+          target = sheets.find((s) => s.id === savedId) ?? null;
+          if (!target) {
+            // Try loading saved ID directly in case title was renamed by user.
+            try {
+              const directData = await loadSpreadsheetData(accessToken, savedId);
+              target = { id: savedId, name: directData.title };
+              setAvailableSheets((prev) =>
+                prev.some((s) => s.id === savedId) ? prev : [target!, ...prev]
+              );
+              setActiveSheet(target);
+              setRecords(directData.records);
+              setMasterlist(directData.masterlist);
+              setHasUnsavedChanges(false);
+              setIsLoadingSheet(false);
+              return;
+            } catch (err) {
+              if (err instanceof WorkspaceAuthError) throw err;
+              clearSavedPrioritySheetId(key);
+            }
+          }
+        }
+
+        // Prioritize the most recently modified existing sheet if one exists.
+        if (!target && sheets.length > 0) {
+          target = sheets[0];
+        }
+
+        if (target) {
+          savePrioritySheetId(key, target.id);
+          const loaded = await loadSpreadsheetData(accessToken, target.id);
+          setActiveSheet({ ...target, name: loaded.title });
+          setRecords(loaded.records);
+          setMasterlist(loaded.masterlist);
+          setHasUnsavedChanges(false);
+        } else {
+          setActiveSheet(null);
+          setRecords([]);
+          setMasterlist([]);
+          setHasUnsavedChanges(false);
+        }
+      } catch (err) {
+        if (err instanceof WorkspaceAuthError) {
+          handleAuthExpired();
+          return;
+        }
+        setBannerError(
+          err instanceof Error
+            ? err.message
+            : 'Unable to load Google Sheets. Please retry.'
+        );
+      } finally {
+        setIsLoadingSheet(false);
+      }
+    },
+    [handleAuthExpired]
+  );
+
+  useEffect(() => {
+    const unsubscribe = initAuth(
+      (signedInUser, accessToken) => {
+        setUser(signedInUser);
+        setToken(accessToken);
+        setNeedsAuth(false);
+        setIsCheckingAuth(false);
+      },
+      () => {
+        setUser(null);
+        setToken(null);
+        setNeedsAuth(true);
+        setIsCheckingAuth(false);
+      }
+    );
+    return unsubscribe;
+  }, []);
+
+  const handleLogin = async () => {
+    setIsLoggingIn(true);
+    setAuthNotice(null);
+    try {
+      const result = await googleSignIn();
+      setUser(result.user);
+      setToken(result.accessToken);
+      setNeedsAuth(false);
+      await loadWorkspaceForUser(result.accessToken, result.user);
+    } catch (err) {
+      console.error('Login failed:', err);
+      setAuthNotice(
+        'Sign-in was cancelled or blocked. Please allow pop-ups and try again.'
+      );
+    } finally {
+      setIsLoggingIn(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    await logout();
+    setToken(null);
+    setUser(null);
+    setNeedsAuth(true);
+    setActiveSheet(null);
+    setAvailableSheets([]);
+    setRecords([]);
+    setMasterlist([]);
+    setHasUnsavedChanges(false);
+    setLastSyncedAt(null);
+    setBannerError(null);
+  };
+
+  const handleCreateFirstSheet = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!token || !user) return;
+    setIsCreatingSheet(true);
+    setBannerError(null);
+    try {
+      const created = await createAttendanceSpreadsheet(token, newSheetTitle);
+      savePrioritySheetId(userKey, created.id);
+      setActiveSheet(created);
+      setAvailableSheets((prev) => [created, ...prev.filter((s) => s.id !== created.id)]);
+      setRecords([]);
+      setMasterlist([]);
+      setHasUnsavedChanges(false);
+      setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+      showToast('Created and set as your priority Google Sheet.');
+    } catch (err) {
+      if (err instanceof WorkspaceAuthError) {
+        handleAuthExpired();
+        return;
+      }
+      setBannerError(
+        err instanceof Error ? err.message : 'Failed to create Google Sheet.'
+      );
+    } finally {
+      setIsCreatingSheet(false);
+    }
+  };
+
+  const requestCreateNewSheet = () => {
+    if (!token) return;
+    setConfirmModal({
+      title: 'Create a new Google Sheet?',
+      description:
+        'A fresh spreadsheet will be created and set as your new priority sheet. Your previous spreadsheet will stay safe in Google Drive.',
+      details: [
+        `New title: ${APP_TITLE} (${formatDisplayDate(activeDate)})`,
+        'Includes ATTENDANCE, MASTERLIST, and LOG tabs',
+        'Current unsaved screen data will start fresh on the new sheet',
+      ],
+      confirmLabel: 'Create New Sheet',
+      onConfirm: async () => {
+        setIsModalBusy(true);
+        try {
+          const freshTitle = `${APP_TITLE} (${formatDisplayDate(activeDate)})`;
+          const created = await createAttendanceSpreadsheet(token, freshTitle);
+          savePrioritySheetId(userKey, created.id);
+          setActiveSheet(created);
+          setAvailableSheets((prev) => [created, ...prev]);
+          setRecords([]);
+          setMasterlist([]);
+          setHasUnsavedChanges(false);
+          setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+          setConfirmModal(null);
+          showToast('New sheet created and prioritized.');
+        } catch (err) {
+          if (err instanceof WorkspaceAuthError) {
+            setConfirmModal(null);
+            handleAuthExpired();
+            return;
+          }
+          setBannerError(
+            err instanceof Error ? err.message : 'Failed to create new Google Sheet.'
+          );
+          setConfirmModal(null);
+        } finally {
+          setIsModalBusy(false);
+        }
+      },
+    });
+  };
+
+  const handleSwitchSheet = async (sheetId: string) => {
+    if (!token || sheetId === activeSheet?.id) return;
+    const performSwitch = async () => {
+      setIsModalBusy(true);
+      setIsLoadingSheet(true);
+      setBannerError(null);
+      try {
+        const loaded = await loadSpreadsheetData(token, sheetId);
+        const found = availableSheets.find((s) => s.id === sheetId);
+        const nextSheet: SheetFileInfo = {
+          id: sheetId,
+          name: loaded.title,
+          modifiedTime: found?.modifiedTime,
+        };
+        savePrioritySheetId(userKey, sheetId);
+        setActiveSheet(nextSheet);
+        setRecords(loaded.records);
+        setMasterlist(loaded.masterlist);
+        setHasUnsavedChanges(false);
+        setConfirmModal(null);
+        showToast(`Switched priority sheet to "${loaded.title}".`);
+      } catch (err) {
+        if (err instanceof WorkspaceAuthError) {
+          setConfirmModal(null);
+          handleAuthExpired();
+          return;
+        }
+        setBannerError(
+          err instanceof Error ? err.message : 'Unable to switch spreadsheet.'
+        );
+        setConfirmModal(null);
+      } finally {
+        setIsLoadingSheet(false);
+        setIsModalBusy(false);
+      }
+    };
+
+    if (hasUnsavedChanges) {
+      setConfirmModal({
+        title: 'Switch sheet and discard unsaved changes?',
+        description:
+          'You have unsaved changes on the current sheet. Switching now will load the selected spreadsheet instead.',
+        confirmLabel: 'Discard & Switch',
+        destructive: true,
+        onConfirm: performSwitch,
+      });
+    } else {
+      await performSwitch();
+    }
+  };
+
+  const handleReloadFromSheet = async () => {
+    if (!token || !activeSheet) return;
+    const doReload = async () => {
+      setIsModalBusy(true);
+      setIsLoadingSheet(true);
+      setBannerError(null);
+      try {
+        const loaded = await loadSpreadsheetData(token, activeSheet.id);
+        setRecords(loaded.records);
+        setMasterlist(loaded.masterlist);
+        setHasUnsavedChanges(false);
+        setConfirmModal(null);
+        showToast('Reloaded latest data from Google Sheets.');
+      } catch (err) {
+        if (err instanceof WorkspaceAuthError) {
+          setConfirmModal(null);
+          handleAuthExpired();
+          return;
+        }
+        setBannerError(
+          err instanceof Error ? err.message : 'Failed to reload from Google Sheets.'
+        );
+        setConfirmModal(null);
+      } finally {
+        setIsLoadingSheet(false);
+        setIsModalBusy(false);
+      }
+    };
+
+    if (hasUnsavedChanges) {
+      setConfirmModal({
+        title: 'Reload from Google Sheets?',
+        description:
+          'Unsaved local edits will be replaced by the data currently saved in Google Sheets.',
+        confirmLabel: 'Discard & Reload',
+        destructive: true,
+        onConfirm: doReload,
+      });
+    } else {
+      await doReload();
+    }
+  };
+
+  const requestSyncToSheet = () => {
+    if (!token || !activeSheet) return;
+    const dateRows = records.filter((r) => r.date === activeDate);
+    setConfirmModal({
+      title: `Sync data to "${activeSheet.name}"?`,
+      description:
+        'This will update the ATTENDANCE, MASTERLIST, and LOG tabs in your priority Google Sheet so it is ready to print and send.',
+      details: [
+        `ATTENDANCE tab date: ${formatDisplayDate(activeDate)} (${dateRows.length} entries)`,
+        `Breakdown: ${dateRows.filter((r) => r.category === 'TEENS').length} Teens · ${
+          dateRows.filter((r) => r.category === 'SENIOR').length
+        } Senior · ${dateRows.filter((r) => r.category === 'JUNIOR').length} Junior`,
+        `MASTERLIST tab: ${masterlist.length} members`,
+        `LOG tab: ${records.length} total attendance records across all dates`,
+      ],
+      confirmLabel: 'Confirm & Sync',
+      onConfirm: async () => {
+        setIsModalBusy(true);
+        setIsSyncing(true);
+        setBannerError(null);
+        try {
+          await syncSpreadsheetData(token, activeSheet.id, {
+            attendanceDate: activeDate,
+            records,
+            masterlist,
+          });
+          setHasUnsavedChanges(false);
+          setLastSyncedAt(
+            new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+          );
+          setConfirmModal(null);
+          showToast('Synced to Google Sheet — ready to print & send.');
+        } catch (err) {
+          if (err instanceof WorkspaceAuthError) {
+            setConfirmModal(null);
+            handleAuthExpired();
+            return;
+          }
+          setBannerError(
+            err instanceof Error
+              ? err.message
+              : 'Failed to sync to Google Sheets. Please try again.'
+          );
+          setConfirmModal(null);
+        } finally {
+          setIsSyncing(false);
+          setIsModalBusy(false);
+        }
+      },
+    });
+  };
+
+  const handleSaveRecord = (
+    data: Omit<AttendanceRecord, 'id'>,
+    editingId: string | null,
+    alsoSaveToMasterlist: boolean
+  ) => {
+    if (editingId) {
+      setRecords((prev) =>
+        prev.map((r) => (r.id === editingId ? { ...data, id: editingId } : r))
+      );
+      showToast(`Updated ${data.fullName}.`);
+    } else {
+      setRecords((prev) => [...prev, { ...data, id: createRecordId() }]);
+      showToast(`Added ${data.fullName} to ${data.category}.`);
+    }
+
+    if (alsoSaveToMasterlist) {
+      const normalized = normalizeName(data.fullName);
+      setMasterlist((prev) => {
+        if (prev.some((m) => normalizeName(m.fullName) === normalized)) {
+          return prev;
+        }
+        return [
+          ...prev,
+          {
+            id: createRecordId(),
+            fullName: normalized,
+            age: data.age,
+            category: data.category,
+          },
+        ];
+      });
+    }
+
+    setHasUnsavedChanges(true);
+  };
+
+  const requestDeleteRecord = (record: AttendanceRecord) => {
+    setConfirmModal({
+      title: 'Delete attendance entry?',
+      description: `Remove ${record.fullName} from ${formatDisplayDate(
+        record.date
+      )} (${record.category} · ${record.gathering} - ${record.via})?`,
+      details: ['Click Sync to Sheet afterward to update Google Sheets.'],
+      confirmLabel: 'Delete Entry',
+      destructive: true,
+      onConfirm: () => {
+        setRecords((prev) => prev.filter((r) => r.id !== record.id));
+        setHasUnsavedChanges(true);
+        setConfirmModal(null);
+        showToast(`Removed ${record.fullName}.`);
+      },
+    });
+  };
+
+  const handleSaveMember = (
+    data: Omit<MasterlistMember, 'id'>,
+    editingId: string | null
+  ) => {
+    if (editingId) {
+      setMasterlist((prev) =>
+        prev.map((m) => (m.id === editingId ? { ...data, id: editingId } : m))
+      );
+      showToast(`Updated ${data.fullName} in Masterlist.`);
+    } else {
+      setMasterlist((prev) => [...prev, { ...data, id: createRecordId() }]);
+      showToast(`Added ${data.fullName} to Masterlist.`);
+    }
+    setHasUnsavedChanges(true);
+  };
+
+  const requestDeleteMember = (member: MasterlistMember) => {
+    setConfirmModal({
+      title: 'Remove member from Masterlist?',
+      description: `Remove ${member.fullName} (${member.category}) from your Masterlist? Existing attendance history will not be deleted.`,
+      confirmLabel: 'Remove Member',
+      destructive: true,
+      onConfirm: () => {
+        setMasterlist((prev) => prev.filter((m) => m.id !== member.id));
+        setHasUnsavedChanges(true);
+        setConfirmModal(null);
+        showToast(`Removed ${member.fullName} from Masterlist.`);
+      },
+    });
+  };
+
+  // Loading state while Firebase Auth initializes
+  if (isCheckingAuth) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#F7F8FA]">
+        <div className="flex flex-col items-center gap-3">
+          <div className="h-7 w-7 animate-spin rounded-full border-2 border-[#CBD5E1] border-t-[#1B437A]" />
+          <p className="text-xs text-[#64748B]">Checking session...</p>
+        </div>
+      </div>
+    );
+  }
+
+  // Signed-out gate (no fake workspace or seed records)
+  if (needsAuth) {
+    return (
+      <SignedOutLanding
+        onSignIn={handleLogin}
+        isSigningIn={isLoggingIn}
+        notice={authNotice}
+      />
+    );
+  }
+
+  const navItems: Array<{ id: AppView; label: string; icon: typeof ClipboardEdit }> = [
+    { id: 'encode', label: 'Encode', icon: ClipboardEdit },
+    { id: 'summary', label: 'Summary', icon: BarChart3 },
+    { id: 'preview', label: 'Preview', icon: Printer },
+    { id: 'masterlist', label: 'Masterlist', icon: Users },
+  ];
+
+  const viewLabels: Record<AppView, string> = {
+    encode: 'Encode',
+    summary: 'Summary',
+    preview: 'Preview',
+    masterlist: 'Masterlist',
+  };
+
+  return (
+    <div className="min-h-screen bg-[#F2F6FC] text-[#0F172A] lg:flex">
+      {/* Desktop Sidebar */}
+      <aside className="no-print hidden w-64 shrink-0 flex-col bg-[#122F5C] text-white lg:flex">
+        <div className="flex items-center gap-3 border-b border-white/15 px-5 py-5">
+          <AppIcon size="md" className="ring-1 ring-white/25" />
+          <p className="font-display text-[13px] font-bold leading-snug tracking-tight text-white">
+            {APP_TITLE}
+          </p>
+        </div>
+
+        {/* Priority Sheet Selector */}
+        <div className="border-b border-white/15 px-5 py-4">
+          <p className="text-[11px] font-medium text-[#BFDBFE]">
+            Priority Google Sheet
+          </p>
+
+          {isLoadingSheet ? (
+            <div className="mt-2 h-8 w-full animate-pulse rounded bg-white/15" />
+          ) : activeSheet ? (
+            <div className="mt-2 space-y-2">
+              {availableSheets.length > 1 ? (
+                <select
+                  aria-label="Select priority spreadsheet"
+                  value={activeSheet.id}
+                  onChange={(e) => handleSwitchSheet(e.target.value)}
+                  className="h-9 w-full rounded-md border border-white/20 bg-white/10 px-2.5 text-xs font-medium text-white outline-none focus:border-[#F5B82E]"
+                >
+                  {availableSheets.map((s) => (
+                    <option key={s.id} value={s.id} className="text-[#0F172A]">
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <p className="truncate text-xs font-semibold text-white" title={activeSheet.name}>
+                  {activeSheet.name}
+                </p>
+              )}
+
+              <div className="flex items-center gap-3 text-[11px]">
+                <button
+                  type="button"
+                  onClick={handleReloadFromSheet}
+                  className="inline-flex items-center gap-1 font-medium text-[#DBEAFE] hover:text-white whitespace-nowrap"
+                >
+                  <RefreshCw className="h-3 w-3" />
+                  Reload
+                </button>
+                <span className="text-white/30" aria-hidden="true">·</span>
+                <button
+                  type="button"
+                  onClick={requestCreateNewSheet}
+                  className="inline-flex items-center gap-1 font-semibold text-[#F5B82E] hover:text-[#FCD34D] whitespace-nowrap"
+                >
+                  <FilePlus2 className="h-3 w-3" />
+                  New Sheet
+                </button>
+              </div>
+            </div>
+          ) : (
+            <p className="mt-1.5 text-xs text-[#CBD5E1]">
+              No sheet created yet.
+            </p>
+          )}
+        </div>
+
+        {/* Navigation Links */}
+        <nav className="flex-1 space-y-1 px-3 py-4" aria-label="Primary navigation">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const active = view === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setView(item.id)}
+                className={`flex w-full items-center gap-3 rounded-md px-3 py-2.5 text-sm font-medium transition-colors whitespace-nowrap ${
+                  active
+                    ? 'bg-white text-[#122F5C] shadow-sm'
+                    : 'text-[#DBEAFE] hover:bg-white/10 hover:text-white'
+                }`}
+              >
+                <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-[#D97706]' : ''}`} />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Account Footer */}
+        <div className="border-t border-white/15 px-5 py-4">
+          <p className="truncate text-xs font-medium text-white">
+            {user?.displayName || 'Google Account'}
+          </p>
+          <p className="truncate text-[11px] text-[#BFDBFE]">
+            {user?.email || ''}
+          </p>
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="mt-3 inline-flex items-center gap-1.5 text-xs font-medium text-[#DBEAFE] transition-colors hover:text-[#FCA5A5]"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            Sign out
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Content Area */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        {/* Top Bar (compact single-row; stays under 15% on mobile) */}
+        <header className="no-print sticky top-0 z-30 border-b border-[#E4E7EC] bg-white">
+          <div className="flex h-14 items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+            <div className="flex min-w-0 items-center gap-2.5 text-sm">
+              <AppIcon size="sm" className="lg:hidden" />
+              <span className="hidden truncate text-[#64748B] sm:inline">
+                {APP_TITLE}
+              </span>
+              <span className="hidden text-[#CBD5E1] sm:inline" aria-hidden="true">
+                /
+              </span>
+              <h1 className="truncate font-display text-sm font-semibold text-[#122F5C] sm:text-base">
+                {viewLabels[view]}
+              </h1>
+              {activeSheet && hasUnsavedChanges && (
+                <span className="hidden text-xs font-medium text-[#B45309] md:inline whitespace-nowrap shrink-0">
+                  · Unsaved changes
+                </span>
+              )}
+              {activeSheet && !hasUnsavedChanges && lastSyncedAt && (
+                <span className="hidden text-xs text-[#15803D] md:inline whitespace-nowrap shrink-0">
+                  · Synced {lastSyncedAt}
+                </span>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              {activeSheet && (
+                <>
+                  <a
+                    href={buildSpreadsheetUrl(activeSheet.id)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="hidden h-9 items-center gap-1.5 rounded-md border border-[#CBD5E1] bg-white px-3 text-xs font-medium text-[#334155] transition-colors hover:bg-[#F8FAFC] sm:inline-flex whitespace-nowrap shrink-0"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    Open Sheet
+                  </a>
+                  <button
+                    type="button"
+                    onClick={requestSyncToSheet}
+                    disabled={isSyncing || isLoadingSheet}
+                    className={`inline-flex h-9 items-center gap-1.5 rounded-md px-3.5 text-xs font-medium text-white transition-colors disabled:opacity-60 whitespace-nowrap shrink-0 ${
+                      hasUnsavedChanges
+                        ? 'bg-[#B45309] hover:bg-[#92400E]'
+                        : 'bg-[#1B437A] hover:bg-[#153561]'
+                    }`}
+                  >
+                    <UploadCloud className="h-3.5 w-3.5" />
+                    {isSyncing ? 'Syncing...' : 'Sync to Sheet'}
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+
+          {/* Mobile compact tab strip */}
+          <nav
+            className="flex items-center gap-1 overflow-x-auto border-t border-[#F1F5F9] px-3 py-1.5 lg:hidden"
+            aria-label="Mobile navigation"
+          >
+            {navItems.map((item) => {
+              const active = view === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setView(item.id)}
+                  className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                    active
+                      ? 'bg-[#EDF2F8] text-[#1B437A]'
+                      : 'text-[#64748B] hover:text-[#0F172A]'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="ml-auto rounded-md px-2.5 py-1.5 text-xs font-medium text-[#64748B] hover:text-[#B91C1C] whitespace-nowrap shrink-0"
+            >
+              Sign out
+            </button>
+          </nav>
+        </header>
+
+        {/* Inline Feedback Banners */}
+        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+          {bannerError && (
+            <div
+              className="no-print mb-6 flex flex-wrap items-center justify-between gap-3 rounded-md border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-sm text-[#991B1B]"
+              role="alert"
+            >
+              <span>{bannerError}</span>
+              {activeSheet && (
+                <button
+                  type="button"
+                  onClick={handleReloadFromSheet}
+                  className="text-xs font-semibold underline whitespace-nowrap"
+                >
+                  Retry
+                </button>
+              )}
+            </div>
+          )}
+
+          {toastMessage && (
+            <div
+              className="no-print mb-6 rounded-md border border-[#BBF7D0] bg-[#F0FDF4] px-4 py-2.5 text-xs font-medium text-[#166534]"
+              role="status"
+            >
+              {toastMessage}
+            </div>
+          )}
+
+          {isLoadingSheet ? (
+            <div className="space-y-4">
+              <div className="h-44 w-full animate-pulse rounded-lg border border-[#E4E7EC] bg-white" />
+              <div className="h-64 w-full animate-pulse rounded-lg border border-[#E4E7EC] bg-white" />
+            </div>
+          ) : !activeSheet ? (
+            /* First-time Sheet Creation Screen */
+            <section className="mx-auto max-w-xl rounded-lg border border-[#E4E7EC] bg-white p-8">
+              <FileSpreadsheet className="h-6 w-6 text-[#1B437A]" />
+              <h2 className="mt-4 text-xl font-bold text-[#0F172A]">
+                Create your first Google Sheet
+              </h2>
+              <p className="mt-2 text-sm leading-relaxed text-[#475569]">
+                No existing <strong>{APP_TITLE}</strong> spreadsheet was found
+                in your Google Drive yet. Create it once below and this app will
+                automatically prioritize and reuse it every time you return.
+              </p>
+
+              <form onSubmit={handleCreateFirstSheet} className="mt-6 space-y-4">
+                <div>
+                  <label
+                    htmlFor="sheet-title"
+                    className="mb-1.5 block text-xs font-medium text-[#334155]"
+                  >
+                    Spreadsheet Title
+                  </label>
+                  <input
+                    id="sheet-title"
+                    type="text"
+                    value={newSheetTitle}
+                    onChange={(e) => setNewSheetTitle(e.target.value)}
+                    required
+                    className="h-10 w-full rounded-md border border-[#CBD5E1] bg-white px-3 text-sm text-[#0F172A] outline-none focus:border-[#1B437A] focus:ring-2 focus:ring-[#1B437A]/15"
+                  />
+                </div>
+
+                <div className="border-t border-[#E4E7EC] pt-4 text-xs text-[#64748B]">
+                  Creates three ready-to-use tabs: <strong>ATTENDANCE</strong>{' '}
+                  (formatted with Teens, Senior, and Junior sections),{' '}
+                  <strong>MASTERLIST</strong>, and <strong>LOG</strong>.
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={isCreatingSheet}
+                  className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-md bg-[#1B437A] px-5 text-sm font-medium text-white transition-colors hover:bg-[#153561] disabled:opacity-60"
+                >
+                  <FilePlus2 className="h-4 w-4" />
+                  {isCreatingSheet
+                    ? 'Creating spreadsheet...'
+                    : 'Create Google Sheet'}
+                </button>
+              </form>
+            </section>
+          ) : (
+            <>
+              {view === 'encode' && (
+                <EncodeView
+                  activeDate={activeDate}
+                  onChangeDate={setActiveDate}
+                  records={records}
+                  masterlist={masterlist}
+                  onSaveRecord={handleSaveRecord}
+                  onRequestDeleteRecord={requestDeleteRecord}
+                />
+              )}
+
+              {view === 'summary' && (
+                <SummaryView
+                  records={records}
+                  activeDate={activeDate}
+                  onSelectDateToEncode={(d) => {
+                    setActiveDate(d);
+                    setView('encode');
+                  }}
+                  onRequestDeleteRecord={requestDeleteRecord}
+                />
+              )}
+
+              {view === 'preview' && (
+                <PreviewView
+                  activeDate={activeDate}
+                  onChangeDate={setActiveDate}
+                  records={records}
+                  masterlist={masterlist}
+                  activeSheetId={activeSheet.id}
+                />
+              )}
+
+              {view === 'masterlist' && (
+                <MasterlistView
+                  masterlist={masterlist}
+                  onSaveMember={handleSaveMember}
+                  onRequestDeleteMember={requestDeleteMember}
+                />
+              )}
+            </>
+          )}
+        </main>
+      </div>
+
+      {/* Confirmation Modal for all mutating & destructive actions */}
+      <ConfirmModal
+        open={confirmModal !== null}
+        title={confirmModal?.title ?? ''}
+        description={confirmModal?.description ?? ''}
+        details={confirmModal?.details}
+        confirmLabel={confirmModal?.confirmLabel}
+        destructive={confirmModal?.destructive}
+        busy={isModalBusy}
+        onCancel={() => {
+          if (!isModalBusy) setConfirmModal(null);
+        }}
+        onConfirm={() => {
+          void confirmModal?.onConfirm();
+        }}
+      />
+    </div>
+  );
+}

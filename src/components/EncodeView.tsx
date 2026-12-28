@@ -1,0 +1,456 @@
+import { useMemo, useRef, useState } from 'react';
+import { Pencil, Plus, Trash2, UserPlus, X } from 'lucide-react';
+import {
+  AttendanceRecord,
+  CATEGORIES,
+  CATEGORY_THEMES,
+  Category,
+  GATHERINGS,
+  Gathering,
+  MasterlistMember,
+  VIAS,
+  Via,
+  buildFormattedGatheringVia,
+  formatDisplayDate,
+  normalizeName,
+} from '../types/attendance';
+
+interface EncodeViewProps {
+  activeDate: string;
+  onChangeDate: (date: string) => void;
+  records: AttendanceRecord[];
+  masterlist: MasterlistMember[];
+  onSaveRecord: (
+    data: Omit<AttendanceRecord, 'id'>,
+    editingId: string | null,
+    alsoSaveToMasterlist: boolean
+  ) => void;
+  onRequestDeleteRecord: (record: AttendanceRecord) => void;
+}
+
+export function EncodeView({
+  activeDate,
+  onChangeDate,
+  records,
+  masterlist,
+  onSaveRecord,
+  onRequestDeleteRecord,
+}: EncodeViewProps) {
+  const [nameInput, setNameInput] = useState('');
+  const [ageInput, setAgeInput] = useState('');
+  const [category, setCategory] = useState<Category>('TEENS');
+  const [gathering, setGathering] = useState<Gathering>('PM');
+  const [via, setVia] = useState<Via>('LOKAL');
+  const [alsoSaveMasterlist, setAlsoSaveMasterlist] = useState(true);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [showDropdown, setShowDropdown] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const nameRef = useRef<HTMLInputElement | null>(null);
+
+  const dateRecords = useMemo(
+    () => records.filter((r) => r.date === activeDate),
+    [records, activeDate]
+  );
+
+  const matchingMasterlist = useMemo(() => {
+    const q = nameInput.trim().toLowerCase();
+    const sorted = masterlist
+      .slice()
+      .sort((a, b) => a.fullName.localeCompare(b.fullName));
+    if (!q) return sorted.slice(0, 12);
+    return sorted
+      .filter(
+        (m) =>
+          m.fullName.toLowerCase().includes(q) ||
+          m.category.toLowerCase().includes(q)
+      )
+      .slice(0, 12);
+  }, [masterlist, nameInput]);
+
+  const existsInMasterlist = useMemo(() => {
+    const normalized = normalizeName(nameInput);
+    if (!normalized) return false;
+    return masterlist.some((m) => normalizeName(m.fullName) === normalized);
+  }, [masterlist, nameInput]);
+
+  const handleSelectMember = (member: MasterlistMember) => {
+    setNameInput(member.fullName);
+    setAgeInput(member.age);
+    setCategory(member.category);
+    setShowDropdown(false);
+    setFormError(null);
+  };
+
+  const resetForm = (preserveGathering = true) => {
+    setNameInput('');
+    setAgeInput('');
+    setEditingId(null);
+    setFormError(null);
+    if (!preserveGathering) {
+      setCategory('TEENS');
+      setGathering('PM');
+      setVia('LOKAL');
+    }
+    nameRef.current?.focus();
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const normalized = normalizeName(nameInput);
+    if (!normalized) {
+      setFormError('Please enter a full name or select one from the Masterlist.');
+      nameRef.current?.focus();
+      return;
+    }
+    if (!activeDate) {
+      setFormError('Please choose an attendance date.');
+      return;
+    }
+
+    onSaveRecord(
+      {
+        date: activeDate,
+        fullName: normalized,
+        age: ageInput.trim(),
+        category,
+        gathering,
+        via,
+      },
+      editingId,
+      alsoSaveMasterlist && !existsInMasterlist
+    );
+    resetForm(true);
+  };
+
+  const startEdit = (record: AttendanceRecord) => {
+    setEditingId(record.id);
+    onChangeDate(record.date);
+    setNameInput(record.fullName);
+    setAgeInput(record.age);
+    setCategory(record.category);
+    setGathering(record.gathering);
+    setVia(record.via);
+    setFormError(null);
+    nameRef.current?.focus();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const countsByCategory = useMemo(() => {
+    return {
+      TEENS: dateRecords.filter((r) => r.category === 'TEENS').length,
+      SENIOR: dateRecords.filter((r) => r.category === 'SENIOR').length,
+      JUNIOR: dateRecords.filter((r) => r.category === 'JUNIOR').length,
+    };
+  }, [dateRecords]);
+
+  return (
+    <div className="space-y-8">
+      {/* Encoding Form */}
+      <section className="rounded-lg border border-[#E4E7EC] bg-white p-6">
+        <div className="flex flex-wrap items-baseline justify-between gap-4 border-b border-[#E4E7EC] pb-4">
+          <div>
+            <h2 className="text-lg font-semibold text-[#0F172A]">
+              {editingId ? 'Edit Attendance Entry' : 'Encode Attendance'}
+            </h2>
+            <p className="mt-1 text-xs text-[#64748B]">
+              Type a full name or pick from your Masterlist to auto-fill age and category.
+            </p>
+          </div>
+          {editingId && (
+            <button
+              type="button"
+              onClick={() => resetForm(true)}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-[#64748B] hover:text-[#0F172A] whitespace-nowrap shrink-0"
+            >
+              <X className="h-3.5 w-3.5" />
+              Cancel edit
+            </button>
+          )}
+        </div>
+
+        <form onSubmit={handleSubmit} className="mt-5 space-y-5">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-12">
+            <div className="sm:col-span-3">
+              <label
+                htmlFor="encode-date"
+                className="mb-1.5 block text-xs font-medium text-[#334155]"
+              >
+                Date
+              </label>
+              <input
+                id="encode-date"
+                type="date"
+                value={activeDate}
+                onChange={(e) => onChangeDate(e.target.value)}
+                required
+                className="h-10 w-full rounded-md border border-[#CBD5E1] bg-white px-3 font-mono text-sm text-[#0F172A] outline-none transition-colors focus:border-[#1B437A] focus:ring-2 focus:ring-[#1B437A]/15"
+              />
+            </div>
+
+            <div className="relative sm:col-span-6">
+              <label
+                htmlFor="encode-name"
+                className="mb-1.5 block text-xs font-medium text-[#334155]"
+              >
+                Full Name (Input or Select Masterlist)
+              </label>
+              <input
+                ref={nameRef}
+                id="encode-name"
+                type="text"
+                value={nameInput}
+                autoComplete="off"
+                placeholder="Type full name or click to pick..."
+                onFocus={() => setShowDropdown(true)}
+                onBlur={() => setTimeout(() => setShowDropdown(false), 160)}
+                onChange={(e) => {
+                  setNameInput(e.target.value);
+                  setShowDropdown(true);
+                  setFormError(null);
+                }}
+                className="h-10 w-full rounded-md border border-[#CBD5E1] bg-white px-3 text-sm text-[#0F172A] uppercase placeholder:normal-case placeholder:text-[#94A3B8] outline-none transition-colors focus:border-[#1B437A] focus:ring-2 focus:ring-[#1B437A]/15"
+              />
+
+              {showDropdown && matchingMasterlist.length > 0 && (
+                <div className="absolute left-0 right-0 top-full z-20 mt-1 max-h-60 overflow-y-auto rounded-md border border-[#CBD5E1] bg-white shadow-lg">
+                  <div className="border-b border-[#E4E7EC] px-3 py-1.5 text-[11px] font-medium text-[#64748B]">
+                    Masterlist Suggestions ({matchingMasterlist.length})
+                  </div>
+                  {matchingMasterlist.map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        handleSelectMember(m);
+                      }}
+                      className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm transition-colors hover:bg-[#EDF2F8]"
+                    >
+                      <span className="truncate font-medium text-[#0F172A]">
+                        {m.fullName}
+                      </span>
+                      <span className="shrink-0 font-mono text-xs text-[#64748B] tabular-nums">
+                        {m.category}
+                        {m.age ? ` · ${m.age}` : ''}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="sm:col-span-3">
+              <label
+                htmlFor="encode-age"
+                className="mb-1.5 block text-xs font-medium text-[#334155]"
+              >
+                Age
+              </label>
+              <input
+                id="encode-age"
+                type="number"
+                min={0}
+                max={99}
+                value={ageInput}
+                placeholder="e.g. 14"
+                onChange={(e) => setAgeInput(e.target.value)}
+                className="h-10 w-full rounded-md border border-[#CBD5E1] bg-white px-3 font-mono text-sm text-[#0F172A] tabular-nums placeholder:font-sans placeholder:text-[#94A3B8] outline-none transition-colors focus:border-[#1B437A] focus:ring-2 focus:ring-[#1B437A]/15"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-12">
+            <div className="sm:col-span-4">
+              <label
+                htmlFor="encode-category"
+                className="mb-1.5 block text-xs font-medium text-[#334155]"
+              >
+                Category
+              </label>
+              <select
+                id="encode-category"
+                value={category}
+                onChange={(e) => setCategory(e.target.value as Category)}
+                className="h-10 w-full rounded-md border border-[#CBD5E1] bg-white px-3 text-sm text-[#0F172A] outline-none transition-colors focus:border-[#1B437A] focus:ring-2 focus:ring-[#1B437A]/15"
+              >
+                {CATEGORIES.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="sm:col-span-5">
+              <label
+                htmlFor="encode-gathering"
+                className="mb-1.5 block text-xs font-medium text-[#334155]"
+              >
+                Gathering
+              </label>
+              <select
+                id="encode-gathering"
+                value={gathering}
+                onChange={(e) => setGathering(e.target.value as Gathering)}
+                className="h-10 w-full rounded-md border border-[#CBD5E1] bg-white px-3 text-sm text-[#0F172A] outline-none transition-colors focus:border-[#1B437A] focus:ring-2 focus:ring-[#1B437A]/15"
+              >
+                {GATHERINGS.map((g) => (
+                  <option key={g} value={g}>
+                    {g}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="sm:col-span-3">
+              <label
+                htmlFor="encode-via"
+                className="mb-1.5 block text-xs font-medium text-[#334155]"
+              >
+                Via
+              </label>
+              <select
+                id="encode-via"
+                value={via}
+                onChange={(e) => setVia(e.target.value as Via)}
+                className="h-10 w-full rounded-md border border-[#CBD5E1] bg-white px-3 text-sm text-[#0F172A] outline-none transition-colors focus:border-[#1B437A] focus:ring-2 focus:ring-[#1B437A]/15"
+              >
+                {VIAS.map((v) => (
+                  <option key={v} value={v}>
+                    {v}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-4 border-t border-[#E4E7EC] pt-4">
+            <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-[#475569]">
+              <input
+                type="checkbox"
+                checked={alsoSaveMasterlist}
+                onChange={(e) => setAlsoSaveMasterlist(e.target.checked)}
+                disabled={existsInMasterlist && nameInput.trim().length > 0}
+                className="h-4 w-4 rounded border-[#CBD5E1] text-[#1B437A] accent-[#1B437A]"
+              />
+              <UserPlus className="h-3.5 w-3.5 text-[#64748B]" />
+              <span>
+                {existsInMasterlist && nameInput.trim().length > 0
+                  ? 'Already saved in Masterlist'
+                  : 'Also save new name to Masterlist'}
+              </span>
+            </label>
+
+            <button
+              type="submit"
+              className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-[#1B437A] px-5 text-sm font-medium text-white transition-colors hover:bg-[#153561] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B437A]/30 whitespace-nowrap shrink-0"
+            >
+              <Plus className="h-4 w-4" />
+              {editingId ? 'Save Changes' : 'Add Attendance'}
+            </button>
+          </div>
+
+          {formError && (
+            <p className="text-sm text-[#B91C1C]" role="alert">
+              {formError}
+            </p>
+          )}
+        </form>
+      </section>
+
+      {/* Active Date Encoded List */}
+      <section className="rounded-lg border border-[#E4E7EC] bg-white">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E4E7EC] px-6 py-4">
+          <div>
+            <h3 className="text-base font-semibold text-[#0F172A]">
+              Encoded for {formatDisplayDate(activeDate)}
+            </h3>
+            <p className="mt-0.5 text-xs text-[#64748B] tabular-nums">
+              {dateRecords.length} total · {countsByCategory.TEENS} Teens ·{' '}
+              {countsByCategory.SENIOR} Senior · {countsByCategory.JUNIOR} Junior
+            </p>
+          </div>
+        </div>
+
+        {dateRecords.length === 0 ? (
+          <div className="px-6 py-14 text-center">
+            <p className="text-sm font-medium text-[#334155]">
+              No attendance entries for {formatDisplayDate(activeDate)} yet
+            </p>
+            <p className="mt-1 text-xs text-[#64748B]">
+              Use the form above to add names from your Masterlist or enter a new attendee.
+            </p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            {CATEGORIES.map((cat) => {
+              const rows = dateRecords.filter((r) => r.category === cat);
+              if (rows.length === 0) return null;
+              const theme = CATEGORY_THEMES[cat];
+              return (
+                <div key={cat} className="border-b border-[#E4E7EC] last:border-b-0">
+                  <div className={`flex items-center justify-between px-6 py-2.5 ${theme.headerBg}`}>
+                    <span className={`text-xs font-bold tracking-wide ${theme.headerText}`}>
+                      {cat}
+                    </span>
+                    <span className={`font-mono text-xs font-medium tabular-nums ${theme.headerText}`}>
+                      {rows.length} · {formatDisplayDate(activeDate)}
+                    </span>
+                  </div>
+                  <table className="w-full min-w-[540px] border-collapse text-left text-sm">
+                    <thead>
+                      <tr className={`border-b border-[#E4E7EC] text-[11px] font-semibold text-[#334155] ${theme.subHeaderBg}`}>
+                        <th className="px-6 py-2.5">Full Name</th>
+                        <th className="w-20 px-4 py-2.5 text-right">Age</th>
+                        <th className="w-56 px-4 py-2.5">Gathering</th>
+                        <th className="w-28 px-6 py-2.5 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#F1F5F9]">
+                      {rows.map((row) => (
+                        <tr
+                          key={row.id}
+                          className="transition-colors hover:bg-[#F8FAFC]"
+                        >
+                          <td className="px-6 py-2.5 font-medium text-[#0F172A]">
+                            {row.fullName}
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-mono text-xs text-[#475569] tabular-nums">
+                            {row.age || '—'}
+                          </td>
+                          <td className="px-4 py-2.5 font-mono text-xs text-[#334155]">
+                            {buildFormattedGatheringVia(row.gathering, row.via)}
+                          </td>
+                          <td className="px-6 py-2.5 text-right">
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => startEdit(row)}
+                                className="rounded p-1.5 text-[#64748B] transition-colors hover:bg-[#E2E8F0] hover:text-[#0F172A]"
+                                aria-label={`Edit ${row.fullName}`}
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onRequestDeleteRecord(row)}
+                                className="rounded p-1.5 text-[#64748B] transition-colors hover:bg-[#FEE2E2] hover:text-[#B91C1C]"
+                                aria-label={`Delete ${row.fullName}`}
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

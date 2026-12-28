@@ -1,0 +1,6 @@
+{
+  "name": "MCGI Kids & Teens Attendance",
+  "description": "Attendance monitoring, masterlist directory, and ready-to-print Google Sheets generator for MCGI Kids & Teens gatherings.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
