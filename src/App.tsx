@@ -49,6 +49,8 @@ import { PreviewView } from './components/PreviewView';
 import { MasterlistView } from './components/MasterlistView';
 import { ConfirmModal } from './components/ConfirmModal';
 import { AppIcon } from './components/AppIcon';
+import { PWAInstallButton } from './components/PWAInstallButton';
+import { OfflineIndicator } from './components/OfflineIndicator';
 
 interface ModalState {
   title: string;
@@ -757,21 +759,24 @@ export default function App() {
         </nav>
 
         {/* Account Footer */}
-        <div className="border-t border-white/15 px-5 py-4">
-          <p className="truncate text-xs font-medium text-white">
-            {user?.displayName || 'Google Account'}
-          </p>
-          <p className="truncate text-[11px] text-[#BFDBFE]">
-            {user?.email || ''}
-          </p>
-          <button
-            type="button"
-            onClick={handleLogout}
-            className="mt-3 inline-flex items-center gap-1.5 text-xs font-medium text-[#DBEAFE] transition-colors hover:text-[#FCA5A5]"
-          >
-            <LogOut className="h-3.5 w-3.5" />
-            Sign out
-          </button>
+        <div className="space-y-3 border-t border-white/15 px-5 py-4">
+          <PWAInstallButton variant="sidebar" />
+          <div>
+            <p className="truncate text-xs font-medium text-white">
+              {user?.displayName || 'Google Account'}
+            </p>
+            <p className="truncate text-[11px] text-[#BFDBFE]">
+              {user?.email || ''}
+            </p>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="mt-2.5 inline-flex items-center gap-1.5 text-xs font-medium text-[#DBEAFE] transition-colors hover:text-[#FCA5A5]"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              Sign out
+            </button>
+          </div>
         </div>
       </aside>
 
@@ -895,13 +900,16 @@ export default function App() {
                   <p className="text-xs text-[#64748B]">No sheet created yet</p>
                 )}
               </div>
-              <button
-                type="button"
-                onClick={handleLogout}
-                className="shrink-0 rounded-md border border-[#E4E7EC] px-2.5 py-1.5 text-[11px] font-medium text-[#64748B] hover:text-[#B91C1C]"
-              >
-                Sign out
-              </button>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <PWAInstallButton variant="inline" />
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="shrink-0 rounded-md border border-[#E4E7EC] px-2.5 py-1.5 text-[11px] font-medium text-[#64748B] hover:text-[#B91C1C]"
+                >
+                  Sign out
+                </button>
+              </div>
             </div>
 
             {activeSheet && (
@@ -1080,6 +1088,7 @@ export default function App() {
           void confirmModal?.onConfirm();
         }}
       />
+      <OfflineIndicator />
     </div>
   );
 }

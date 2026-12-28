@@ -2,6 +2,8 @@ import { FileSpreadsheet, Printer, Users } from 'lucide-react';
 import { APP_TITLE, CATEGORY_THEMES } from '../types/attendance';
 import { isInAppBrowser } from '../lib/auth';
 import { AppIcon } from './AppIcon';
+import { PWAInstallButton } from './PWAInstallButton';
+import { OfflineIndicator } from './OfflineIndicator';
 
 interface SignedOutLandingProps {
   onSignIn: () => void;
@@ -26,9 +28,12 @@ export function SignedOutLanding({
               {APP_TITLE}
             </span>
           </div>
-          <span className="hidden text-xs text-[#CBD5E1] sm:inline whitespace-nowrap shrink-0">
-            Attendance &amp; Masterlist Sheet Tool
-          </span>
+          <div className="flex shrink-0 items-center gap-3">
+            <span className="hidden text-xs text-[#CBD5E1] sm:inline whitespace-nowrap shrink-0">
+              Attendance &amp; Masterlist Sheet Tool
+            </span>
+            <PWAInstallButton variant="header" />
+          </div>
         </div>
       </header>
 
@@ -214,6 +219,7 @@ export function SignedOutLanding({
           </div>
         </div>
       </main>
+      <OfflineIndicator />
     </div>
   );
 }
