@@ -1,6 +1,7 @@
-import { FileSpreadsheet, Printer, Users } from 'lucide-react';
+import { FileSpreadsheet, Printer, Users, WifiOff } from 'lucide-react';
 import { APP_TITLE, CATEGORY_THEMES } from '../types/attendance';
 import { isInAppBrowser } from '../lib/auth';
+import { formatOfflineSavedTime, OfflineWorkspaceSnapshot } from '../lib/offlineStorage';
 import { AppIcon } from './AppIcon';
 import { PWAInstallButton } from './PWAInstallButton';
 import { OfflineIndicator } from './OfflineIndicator';
@@ -9,14 +10,25 @@ interface SignedOutLandingProps {
   onSignIn: () => void;
   isSigningIn: boolean;
   notice: string | null;
+  offlineSnapshot: OfflineWorkspaceSnapshot | null;
+  onContinueOffline: () => void;
 }
 
 export function SignedOutLanding({
   onSignIn,
   isSigningIn,
   notice,
+  offlineSnapshot,
+  onContinueOffline,
 }: SignedOutLandingProps) {
   const inAppBrowser = isInAppBrowser();
+  const isBrowserOffline =
+    typeof navigator !== 'undefined' && !navigator.onLine;
+  const hasSavedOfflineData =
+    offlineSnapshot !== null &&
+    (offlineSnapshot.records.length > 0 ||
+      offlineSnapshot.masterlist.length > 0 ||
+      offlineSnapshot.activeSheet !== null);
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-[#EDF4FF] via-[#F5F8FD] to-[#F2F6FC] text-[#0F172A]">
@@ -102,6 +114,33 @@ export function SignedOutLanding({
                 </span>
               </div>
             </button>
+
+            {(hasSavedOfflineData || isBrowserOffline) && (
+              <div className="flex flex-col items-start gap-1.5">
+                <button
+                  type="button"
+                  onClick={onContinueOffline}
+                  className="inline-flex h-10 items-center gap-2 rounded-md border border-[#122F5C]/25 bg-white px-4 text-xs font-semibold text-[#122F5C] shadow-xs transition-colors hover:bg-[#EDF4FF] whitespace-nowrap"
+                >
+                  <WifiOff className="h-3.5 w-3.5 shrink-0 text-[#B45309]" />
+                  <span>
+                    {hasSavedOfflineData
+                      ? 'Continue Offline (Saved Data)'
+                      : 'Start Offline Mode'}
+                  </span>
+                </button>
+                {hasSavedOfflineData && offlineSnapshot && (
+                  <p className="max-w-md text-[11px] text-[#475569]">
+                    Ready on this device: {offlineSnapshot.masterlist.length} Masterlist ·{' '}
+                    {offlineSnapshot.records.length} entries
+                    {offlineSnapshot.hasUnsavedChanges ? ' · May unsynced changes' : ''}
+                    {offlineSnapshot.savedAt
+                      ? ` (${formatOfflineSavedTime(offlineSnapshot.savedAt)})`
+                      : ''}
+                  </p>
+                )}
+              </div>
+            )}
 
             {inAppBrowser && (
               <div

@@ -11,6 +11,7 @@ import {
   RefreshCw,
   UploadCloud,
   Users,
+  WifiOff,
 } from 'lucide-react';
 import {
   clearCachedToken,
@@ -31,6 +32,11 @@ import {
   savePrioritySheetId,
   syncSpreadsheetData,
 } from './lib/googleSheets';
+import {
+  OfflineWorkspaceSnapshot,
+  loadOfflineSnapshot,
+  saveOfflineSnapshot,
+} from './lib/offlineStorage';
 import {
   APP_TITLE,
   AppView,
@@ -89,11 +95,18 @@ export default function App() {
   const [confirmModal, setConfirmModal] = useState<ModalState | null>(null);
   const [isModalBusy, setIsModalBusy] = useState(false);
 
+  const [offlineSnapshot, setOfflineSnapshot] =
+    useState<OfflineWorkspaceSnapshot | null>(() => loadOfflineSnapshot());
+  const [isOfflineMode, setIsOfflineMode] = useState(false);
+  const [isOnline, setIsOnline] = useState(
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
+
   // Track Masterlist names the user explicitly deleted or renamed so sync
   // never erases untouched members already saved in Google Sheets.
   const deletedMasterlistNamesRef = useRef<Set<string>>(new Set());
 
-  const userKey = user?.email || user?.uid || 'default';
+  const userKey = user?.email || user?.uid || offlineSnapshot?.userKey || 'offline';
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
@@ -108,6 +121,61 @@ export default function App() {
     setNeedsAuth(true);
     setAuthNotice('Your Google session expired. Please sign in again to continue.');
   }, []);
+
+  const mergeWithOfflineEdits = useCallback(
+    (
+      key: string,
+      sheetRecords: AttendanceRecord[],
+      sheetMasterlist: MasterlistMember[]
+    ): {
+      records: AttendanceRecord[];
+      masterlist: MasterlistMember[];
+      deletedNames: string[];
+      hadUnsavedOffline: boolean;
+    } => {
+      const snap = loadOfflineSnapshot();
+      const belongsToUser =
+        snap !== null &&
+        snap.hasUnsavedChanges &&
+        (snap.userKey === key || snap.userKey === 'offline');
+
+      if (!belongsToUser || !snap) {
+        return {
+          records: sheetRecords,
+          masterlist: sheetMasterlist,
+          deletedNames: [],
+          hadUnsavedOffline: false,
+        };
+      }
+
+      const recMap = new Map<string, AttendanceRecord>();
+      for (const r of sheetRecords) recMap.set(r.id, r);
+      for (const r of snap.records) recMap.set(r.id, r);
+
+      const deletedSet = new Set(
+        snap.deletedMasterlistNames.map((n) => normalizeName(n)).filter(Boolean)
+      );
+      const mlMap = new Map<string, MasterlistMember>();
+      for (const m of sheetMasterlist) {
+        const norm = normalizeName(m.fullName);
+        if (!norm || deletedSet.has(norm)) continue;
+        mlMap.set(norm, { ...m, fullName: norm });
+      }
+      for (const m of snap.masterlist) {
+        const norm = normalizeName(m.fullName);
+        if (!norm) continue;
+        mlMap.set(norm, { ...m, fullName: norm });
+      }
+
+      return {
+        records: Array.from(recMap.values()),
+        masterlist: Array.from(mlMap.values()),
+        deletedNames: Array.from(deletedSet),
+        hadUnsavedOffline: true,
+      };
+    },
+    []
+  );
 
   const loadWorkspaceForUser = useCallback(
     async (accessToken: string, signedInUser: User) => {
@@ -129,13 +197,22 @@ export default function App() {
             try {
               const directData = await loadSpreadsheetData(accessToken, savedId);
               target = { id: savedId, name: directData.title };
+              const merged = mergeWithOfflineEdits(
+                key,
+                directData.records,
+                directData.masterlist
+              );
+              deletedMasterlistNamesRef.current = new Set(merged.deletedNames);
               setAvailableSheets((prev) =>
                 prev.some((s) => s.id === savedId) ? prev : [target!, ...prev]
               );
               setActiveSheet(target);
-              setRecords(directData.records);
-              setMasterlist(directData.masterlist);
-              setHasUnsavedChanges(false);
+              setRecords(merged.records);
+              setMasterlist(merged.masterlist);
+              setHasUnsavedChanges(merged.hadUnsavedOffline);
+              if (merged.hadUnsavedOffline) {
+                showToast('Offline changes restored — tap Sync to Sheet to upload.');
+              }
               setIsLoadingSheet(false);
               return;
             } catch (err) {
@@ -153,17 +230,32 @@ export default function App() {
         if (target) {
           savePrioritySheetId(key, target.id);
           const loaded = await loadSpreadsheetData(accessToken, target.id);
-          deletedMasterlistNamesRef.current.clear();
+          const merged = mergeWithOfflineEdits(
+            key,
+            loaded.records,
+            loaded.masterlist
+          );
+          deletedMasterlistNamesRef.current = new Set(merged.deletedNames);
           setActiveSheet({ ...target, name: loaded.title });
-          setRecords(loaded.records);
-          setMasterlist(loaded.masterlist);
-          setHasUnsavedChanges(false);
+          setRecords(merged.records);
+          setMasterlist(merged.masterlist);
+          setHasUnsavedChanges(merged.hadUnsavedOffline);
+          if (merged.hadUnsavedOffline) {
+            showToast('Offline changes restored — tap Sync to Sheet to upload.');
+          }
         } else {
-          deletedMasterlistNamesRef.current.clear();
+          const snap = loadOfflineSnapshot();
+          const hasFreshOfflineData =
+            snap !== null &&
+            snap.userKey === 'offline' &&
+            (snap.records.length > 0 || snap.masterlist.length > 0);
+          deletedMasterlistNamesRef.current = hasFreshOfflineData
+            ? new Set(snap.deletedMasterlistNames)
+            : new Set();
           setActiveSheet(null);
-          setRecords([]);
-          setMasterlist([]);
-          setHasUnsavedChanges(false);
+          setRecords(hasFreshOfflineData ? snap.records : []);
+          setMasterlist(hasFreshOfflineData ? snap.masterlist : []);
+          setHasUnsavedChanges(hasFreshOfflineData);
         }
       } catch (err) {
         if (err instanceof WorkspaceAuthError) {
@@ -179,7 +271,7 @@ export default function App() {
         setIsLoadingSheet(false);
       }
     },
-    [handleAuthExpired]
+    [handleAuthExpired, mergeWithOfflineEdits, showToast]
   );
 
   useEffect(() => {
@@ -222,9 +314,91 @@ export default function App() {
     };
   }, [loadWorkspaceForUser]);
 
+  // Track online/offline connectivity status reactively.
+  useEffect(() => {
+    const onOnline = () => setIsOnline(true);
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
+
+  // Auto-save non-secret workspace data locally so the app works offline
+  // and unsaved entries survive reloads or lost signal.
+  useEffect(() => {
+    if (isCheckingAuth || isLoadingSheet) return;
+    if (needsAuth && !isOfflineMode) return;
+    if (!activeSheet && records.length === 0 && masterlist.length === 0 && !isOfflineMode) {
+      return;
+    }
+
+    const snap: OfflineWorkspaceSnapshot = {
+      userKey: user?.email || user?.uid || offlineSnapshot?.userKey || 'offline',
+      userLabel:
+        user?.displayName ||
+        user?.email ||
+        offlineSnapshot?.userLabel ||
+        'Offline Device',
+      activeSheet,
+      records,
+      masterlist,
+      deletedMasterlistNames: Array.from(deletedMasterlistNamesRef.current),
+      hasUnsavedChanges,
+      savedAt: new Date().toISOString(),
+    };
+    saveOfflineSnapshot(snap);
+    setOfflineSnapshot(snap);
+  }, [
+    activeSheet,
+    hasUnsavedChanges,
+    isCheckingAuth,
+    isLoadingSheet,
+    isOfflineMode,
+    masterlist,
+    needsAuth,
+    records,
+    user,
+  ]);
+
+  const handleContinueOffline = () => {
+    const snap = loadOfflineSnapshot();
+    if (snap) {
+      setOfflineSnapshot(snap);
+      setActiveSheet(snap.activeSheet);
+      setRecords(snap.records);
+      setMasterlist(snap.masterlist);
+      setHasUnsavedChanges(snap.hasUnsavedChanges);
+      deletedMasterlistNamesRef.current = new Set(snap.deletedMasterlistNames);
+    } else {
+      setActiveSheet(null);
+      setRecords([]);
+      setMasterlist([]);
+      setHasUnsavedChanges(false);
+      deletedMasterlistNamesRef.current.clear();
+    }
+    setBannerError(null);
+    setAuthNotice(null);
+    setIsOfflineMode(true);
+    showToast('Offline mode active — entries save automatically on this device.');
+  };
+
   const handleLogin = async () => {
+    if (!navigator.onLine) {
+      const msg =
+        'No internet connection right now — your entries stay saved on this device. Connect online to sync.';
+      if (isOfflineMode) {
+        showToast(msg);
+      } else {
+        setAuthNotice(msg);
+      }
+      return;
+    }
     setIsLoggingIn(true);
     setAuthNotice(null);
+    setBannerError(null);
     try {
       const result = await googleSignIn();
       if (!result) {
@@ -234,20 +408,33 @@ export default function App() {
       setUser(result.user);
       setToken(result.accessToken);
       setNeedsAuth(false);
+      setIsOfflineMode(false);
       await loadWorkspaceForUser(result.accessToken, result.user);
     } catch (err) {
       console.error('Login failed:', err);
-      setAuthNotice(formatAuthError(err));
+      const formatted = formatAuthError(err);
+      if (isOfflineMode) {
+        setBannerError(formatted);
+      } else {
+        setAuthNotice(formatted);
+      }
     } finally {
       setIsLoggingIn(false);
     }
   };
 
   const handleLogout = async () => {
+    if (isOfflineMode) {
+      setIsOfflineMode(false);
+      setNeedsAuth(true);
+      setOfflineSnapshot(loadOfflineSnapshot());
+      return;
+    }
     await logout();
     setToken(null);
     setUser(null);
     setNeedsAuth(true);
+    setIsOfflineMode(false);
     setActiveSheet(null);
     setAvailableSheets([]);
     setRecords([]);
@@ -256,6 +443,7 @@ export default function App() {
     setHasUnsavedChanges(false);
     setLastSyncedAt(null);
     setBannerError(null);
+    setOfflineSnapshot(loadOfflineSnapshot());
   };
 
   const handleCreateFirstSheet = async (e: React.FormEvent) => {
@@ -264,15 +452,25 @@ export default function App() {
     setIsCreatingSheet(true);
     setBannerError(null);
     try {
-      const created = await createAttendanceSpreadsheet(token, newSheetTitle);
+      const created = await createAttendanceSpreadsheet(
+        token,
+        newSheetTitle,
+        masterlist
+      );
       savePrioritySheetId(userKey, created.id);
       setActiveSheet(created);
       setAvailableSheets((prev) => [created, ...prev.filter((s) => s.id !== created.id)]);
-      setRecords([]);
-      setMasterlist([]);
-      setHasUnsavedChanges(false);
-      setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
-      showToast('Created and set as your priority Google Sheet.');
+      setHasUnsavedChanges(records.length > 0);
+      setLastSyncedAt(
+        records.length > 0
+          ? null
+          : new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      );
+      showToast(
+        records.length > 0
+          ? 'Google Sheet created! Tap Sync to upload your offline attendance entries.'
+          : 'Created and set as your priority Google Sheet.'
+      );
     } catch (err) {
       if (err instanceof WorkspaceAuthError) {
         handleAuthExpired();
@@ -438,7 +636,15 @@ export default function App() {
   };
 
   const requestSyncToSheet = () => {
-    if (!token || !activeSheet) return;
+    if (isOfflineMode || !token) {
+      void handleLogin();
+      return;
+    }
+    if (!isOnline) {
+      showToast('Offline right now — changes are saved on this device. Sync when back online.');
+      return;
+    }
+    if (!activeSheet) return;
     const dateRows = records.filter((r) => r.date === activeDate);
     setConfirmModal({
       title: `Sync data to "${activeSheet.name}"?`,
@@ -698,13 +904,15 @@ export default function App() {
     );
   }
 
-  // Signed-out gate (no fake workspace or seed records)
-  if (needsAuth) {
+  // Signed-out gate (with optional offline workspace access)
+  if (needsAuth && !isOfflineMode) {
     return (
       <SignedOutLanding
         onSignIn={handleLogin}
         isSigningIn={isLoggingIn}
         notice={authNotice}
+        offlineSnapshot={offlineSnapshot}
+        onContinueOffline={handleContinueOffline}
       />
     );
   }
@@ -737,10 +945,31 @@ export default function App() {
         {/* Priority Sheet Selector */}
         <div className="border-b border-white/15 px-5 py-4">
           <p className="text-[11px] font-medium text-[#BFDBFE]">
-            Priority Google Sheet
+            {isOfflineMode ? 'Offline Workspace' : 'Priority Google Sheet'}
           </p>
 
-          {isLoadingSheet ? (
+          {isOfflineMode ? (
+            <div className="mt-2 space-y-2">
+              <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#FCD34D]">
+                <WifiOff className="h-3.5 w-3.5 shrink-0" />
+                Saved on this device
+              </p>
+              {activeSheet && (
+                <p className="truncate text-[11px] text-[#DBEAFE]" title={activeSheet.name}>
+                  {activeSheet.name}
+                </p>
+              )}
+              <button
+                type="button"
+                onClick={handleLogin}
+                disabled={isLoggingIn}
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-[#F5B82E] px-2.5 py-1.5 text-[11px] font-semibold text-[#0F172A] transition-colors hover:bg-[#FCD34D] disabled:opacity-60"
+              >
+                <UploadCloud className="h-3.5 w-3.5" />
+                {isLoggingIn ? 'Connecting...' : 'Connect Google to Sync'}
+              </button>
+            </div>
+          ) : isLoadingSheet ? (
             <div className="mt-2 h-8 w-full animate-pulse rounded bg-white/15" />
           ) : activeSheet ? (
             <div className="mt-2 space-y-2">
@@ -818,10 +1047,12 @@ export default function App() {
           <PWAInstallButton variant="sidebar" />
           <div>
             <p className="truncate text-xs font-medium text-white">
-              {user?.displayName || 'Google Account'}
+              {isOfflineMode
+                ? offlineSnapshot?.userLabel || 'Offline Device'
+                : user?.displayName || 'Google Account'}
             </p>
             <p className="truncate text-[11px] text-[#BFDBFE]">
-              {user?.email || ''}
+              {isOfflineMode ? 'Local storage backup active' : user?.email || ''}
             </p>
             <button
               type="button"
@@ -829,7 +1060,7 @@ export default function App() {
               className="mt-2.5 inline-flex items-center gap-1.5 text-xs font-medium text-[#DBEAFE] transition-colors hover:text-[#FCA5A5]"
             >
               <LogOut className="h-3.5 w-3.5" />
-              Sign out
+              {isOfflineMode ? 'Exit Offline' : 'Sign out'}
             </button>
           </div>
         </div>
@@ -864,7 +1095,18 @@ export default function App() {
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
-              {activeSheet && (
+              {isOfflineMode ? (
+                <button
+                  type="button"
+                  onClick={handleLogin}
+                  disabled={isLoggingIn}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-md bg-[#B45309] px-3 text-xs font-medium text-white transition-colors hover:bg-[#92400E] disabled:opacity-60 sm:px-3.5 whitespace-nowrap shrink-0"
+                >
+                  <UploadCloud className="h-3.5 w-3.5" />
+                  <span>{isLoggingIn ? 'Connecting...' : 'Sync'}</span>
+                  <span className="hidden sm:inline"> via Google</span>
+                </button>
+              ) : activeSheet ? (
                 <>
                   <a
                     href={buildSpreadsheetUrl(activeSheet.id)}
@@ -890,7 +1132,7 @@ export default function App() {
                     <span className="hidden sm:inline"> to Sheet</span>
                   </button>
                 </>
-              )}
+              ) : null}
             </div>
           </div>
 
@@ -926,13 +1168,17 @@ export default function App() {
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0 flex-1">
                 <p className="text-[10px] font-semibold tracking-wide text-[#64748B]">
-                  PRIORITY SHEET
-                  {activeSheet && hasUnsavedChanges ? ' · Unsaved' : ''}
-                  {activeSheet && !hasUnsavedChanges && lastSyncedAt
+                  {isOfflineMode ? 'OFFLINE MODE' : 'PRIORITY SHEET'}
+                  {hasUnsavedChanges ? ' · Unsaved' : ''}
+                  {!isOfflineMode && activeSheet && !hasUnsavedChanges && lastSyncedAt
                     ? ` · Synced ${lastSyncedAt}`
                     : ''}
                 </p>
-                {activeSheet ? (
+                {isOfflineMode ? (
+                  <p className="truncate text-xs font-semibold text-[#92400E]">
+                    {activeSheet ? activeSheet.name : 'Saved on this device'}
+                  </p>
+                ) : activeSheet ? (
                   availableSheets.length > 1 ? (
                     <select
                       aria-label="Select priority spreadsheet"
@@ -962,12 +1208,27 @@ export default function App() {
                   onClick={handleLogout}
                   className="shrink-0 rounded-md border border-[#E4E7EC] px-2.5 py-1.5 text-[11px] font-medium text-[#64748B] hover:text-[#B91C1C]"
                 >
-                  Sign out
+                  {isOfflineMode ? 'Exit' : 'Sign out'}
                 </button>
               </div>
             </div>
 
-            {activeSheet && (
+            {isOfflineMode ? (
+              <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-[#F1F5F9] pt-2 text-[11px]">
+                <span className="inline-flex items-center gap-1 text-[#92400E]">
+                  <WifiOff className="h-3 w-3 shrink-0" />
+                  Auto-saved locally
+                </span>
+                <button
+                  type="button"
+                  onClick={handleLogin}
+                  disabled={isLoggingIn}
+                  className="font-semibold text-[#1B437A] underline whitespace-nowrap"
+                >
+                  {isLoggingIn ? 'Connecting...' : 'Connect Google'}
+                </button>
+              </div>
+            ) : activeSheet ? (
               <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-[#F1F5F9] pt-2 text-[11px]">
                 <a
                   href={buildSpreadsheetUrl(activeSheet.id)}
@@ -995,7 +1256,7 @@ export default function App() {
                   New Sheet
                 </button>
               </div>
-            )}
+            ) : null}
           </div>
           {bannerError && (
             <div
@@ -1029,7 +1290,7 @@ export default function App() {
               <div className="h-44 w-full animate-pulse rounded-lg border border-[#E4E7EC] bg-white" />
               <div className="h-64 w-full animate-pulse rounded-lg border border-[#E4E7EC] bg-white" />
             </div>
-          ) : !activeSheet ? (
+          ) : !activeSheet && !isOfflineMode ? (
             /* First-time Sheet Creation Screen */
             <section className="mx-auto max-w-xl rounded-lg border border-[#E4E7EC] bg-white p-8">
               <FileSpreadsheet className="h-6 w-6 text-[#1B437A]" />
@@ -1110,7 +1371,7 @@ export default function App() {
                   onChangeDate={setActiveDate}
                   records={records}
                   masterlist={masterlist}
-                  activeSheetId={activeSheet.id}
+                  activeSheetId={isOfflineMode ? null : (activeSheet?.id ?? null)}
                 />
               )}
 
