@@ -236,26 +236,28 @@ export function PreviewView({
                     <col className="w-[23%]" />
                   </colgroup>
                   <thead>
-                    {/* Category Header Row: TEENS | (blank) | DATE */}
+                    {/* Category Header Row: TEENS | (blank) | DATE (single-line on mobile) */}
                     <tr className={`border-b border-[#CBD5E1] ${theme.headerBg}`}>
                       <th
-                        colSpan={2}
-                        className={`px-3 py-2 text-left text-xs font-bold tracking-wide ${theme.headerText}`}
+                        className={`px-2 py-2 text-left text-xs font-bold tracking-wide sm:px-3 whitespace-nowrap ${theme.headerText}`}
                       >
                         {category}
                       </th>
-                      <th className="px-3 py-2 text-right font-mono text-xs font-bold text-[#0F172A] tabular-nums">
+                      <th
+                        colSpan={2}
+                        className="px-2 py-2 text-right font-mono text-[11px] font-bold text-[#0F172A] tabular-nums whitespace-nowrap sm:px-3 sm:text-xs"
+                      >
                         {formatDisplayDate(activeDate)}
                       </th>
                     </tr>
                     {/* Column Header Row: FULL NAME | GATHERING (2 merged cells head only) */}
                     <tr className={`border-b border-[#475569] ${theme.subHeaderBg}`}>
-                      <th className="border-r border-[#CBD5E1] px-3 py-1.5 text-left text-[11px] font-bold text-[#0F172A]">
+                      <th className="border-r border-[#CBD5E1] px-2 py-1.5 text-left text-[11px] font-bold text-[#0F172A] sm:px-3">
                         FULL NAME
                       </th>
                       <th
                         colSpan={2}
-                        className="px-3 py-1.5 text-center text-[11px] font-bold text-[#0F172A]"
+                        className="px-2 py-1.5 text-center text-[11px] font-bold text-[#0F172A] sm:px-3"
                       >
                         GATHERING
                       </th>

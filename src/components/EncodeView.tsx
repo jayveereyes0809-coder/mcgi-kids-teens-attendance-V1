@@ -40,14 +40,13 @@ interface ParsedBulkLine {
   ageFromMasterlist: boolean;
 }
 
-function parseBulkLine(
-  rawLine: string,
+function parseSingleChunk(
+  rawChunk: string,
   fallbackCategory: Category,
   useMasterlistCategory: boolean,
   masterlistMap: Map<string, MasterlistMember>
 ): ParsedBulkLine | null {
-  // Remove leading numbering or bullet symbols when pasting from Messenger/Viber.
-  let cleaned = rawLine.trim().replace(/^(\d+[.)]\s+|[-*•]\s+)/, '').trim();
+  const cleaned = rawChunk.trim().replace(/^(\d+[.)]\s+|[-*•]\s+)/, '').trim();
   if (!cleaned) return null;
 
   let namePart = cleaned;
@@ -59,8 +58,7 @@ function parseBulkLine(
     namePart = delimMatch[1].trim();
     agePart = delimMatch[2].trim();
   } else {
-    // Also support trailing comma with blank age e.g. "NAME,"
-    namePart = cleaned.replace(/[,|]\s*$/, '').trim();
+    namePart = cleaned.replace(/[,|;]\s*$/, '').trim();
   }
 
   const normalized = normalizeName(namePart);
@@ -79,6 +77,38 @@ function parseBulkLine(
     matchedMasterlist: Boolean(matched),
     ageFromMasterlist,
   };
+}
+
+function parseBulkText(
+  rawText: string,
+  fallbackCategory: Category,
+  useMasterlistCategory: boolean,
+  masterlistMap: Map<string, MasterlistMember>
+): ParsedBulkLine[] {
+  const results: ParsedBulkLine[] = [];
+  rawText.split(/\r?\n/).forEach((rawLine) => {
+    const line = rawLine.trim();
+    if (!line) return;
+
+    // Keep single "NAME, 14" intact; split semicolon lists or comma lists of multiple names.
+    const isSingleNameAge = /^(.+?)(?:\s*[,|\t]\s*|\s+-\s+)(\d{1,2})\s*$/.test(line);
+    const chunks = isSingleNameAge
+      ? [line]
+      : line.includes(';')
+      ? line.split(';')
+      : line.split(',');
+
+    chunks.forEach((chunk) => {
+      const parsed = parseSingleChunk(
+        chunk,
+        fallbackCategory,
+        useMasterlistCategory,
+        masterlistMap
+      );
+      if (parsed) results.push(parsed);
+    });
+  });
+  return results;
 }
 
 export function EncodeView({
@@ -114,12 +144,7 @@ export function EncodeView({
 
   const parsedBulkLines = useMemo(() => {
     if (!bulkText.trim()) return [];
-    const results: ParsedBulkLine[] = [];
-    bulkText.split(/\r?\n/).forEach((line) => {
-      const parsed = parseBulkLine(line, category, useMasterlistCategory, masterlistMap);
-      if (parsed) results.push(parsed);
-    });
-    return results;
+    return parseBulkText(bulkText, category, useMasterlistCategory, masterlistMap);
   }, [bulkText, category, useMasterlistCategory, masterlistMap]);
 
   const bulkStats = useMemo(() => {

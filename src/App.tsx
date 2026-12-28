@@ -576,6 +576,44 @@ export default function App() {
     setHasUnsavedChanges(true);
   };
 
+  const handleSaveBulkMembers = (
+    entries: Array<Omit<MasterlistMember, 'id'>>
+  ) => {
+    if (entries.length === 0) return;
+    let addedCount = 0;
+    let skippedCount = 0;
+
+    setMasterlist((prev) => {
+      const seen = new Set(prev.map((m) => normalizeName(m.fullName)));
+      const next: MasterlistMember[] = [];
+      for (const entry of entries) {
+        const norm = normalizeName(entry.fullName);
+        if (!norm || seen.has(norm)) {
+          skippedCount += 1;
+          continue;
+        }
+        seen.add(norm);
+        next.push({
+          id: createRecordId(),
+          fullName: norm,
+          age: entry.age,
+          category: entry.category,
+        });
+      }
+      addedCount = next.length;
+      return next.length > 0 ? [...prev, ...next] : prev;
+    });
+
+    if (addedCount > 0) {
+      setHasUnsavedChanges(true);
+    }
+    showToast(
+      skippedCount > 0
+        ? `Added ${addedCount} members (${skippedCount} already in Masterlist).`
+        : `Added ${addedCount} members to Masterlist.`
+    );
+  };
+
   const requestDeleteMember = (member: MasterlistMember) => {
     setConfirmModal({
       title: 'Remove member from Masterlist?',
@@ -1017,6 +1055,7 @@ export default function App() {
                 <MasterlistView
                   masterlist={masterlist}
                   onSaveMember={handleSaveMember}
+                  onSaveBulkMembers={handleSaveBulkMembers}
                   onRequestDeleteMember={requestDeleteMember}
                 />
               )}
