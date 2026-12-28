@@ -92,6 +92,10 @@ interface SpreadsheetMetadata {
       sheetId: number;
       title: string;
       index: number;
+      gridProperties?: {
+        rowCount?: number;
+        columnCount?: number;
+      };
     };
   }>;
 }
@@ -121,14 +125,15 @@ export async function getSpreadsheetMetadata(
   return apiFetch<SpreadsheetMetadata>(
     `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(
       spreadsheetId
-    )}?fields=spreadsheetId,properties.title,sheets.properties(sheetId,title,index)`,
+    )}?fields=spreadsheetId,properties.title,sheets.properties(sheetId,title,index,gridProperties(rowCount,columnCount))`,
     accessToken
   );
 }
 
 export async function createAttendanceSpreadsheet(
   accessToken: string,
-  customTitle?: string
+  customTitle?: string,
+  initialMasterlist: MasterlistMember[] = []
 ): Promise<SheetFileInfo> {
   const title = (customTitle?.trim() || APP_TITLE).slice(0, 120);
   const created = await apiFetch<SpreadsheetMetadata>(
@@ -177,12 +182,13 @@ export async function createAttendanceSpreadsheet(
     }
   );
 
-  // Write initial headers so the freshly created sheet immediately looks ready.
+  // Write initial headers (and carry over saved Masterlist if provided).
   await syncSpreadsheetData(accessToken, created.spreadsheetId, {
     attendanceDate: new Date().toISOString().slice(0, 10),
     records: [],
-    masterlist: [],
+    masterlist: initialMasterlist,
     metadata: created,
+    skipMasterlistMerge: true,
   });
 
   return {
@@ -262,6 +268,97 @@ async function ensureRequiredTabs(
   return getSpreadsheetMetadata(accessToken, spreadsheetId);
 }
 
+function parseCategoryHeading(val: string): Category | null {
+  const cleaned = val
+    .replace(/\u00A0/g, ' ')
+    .trim()
+    .toUpperCase();
+  if (isCategory(cleaned)) return cleaned;
+  // Also tolerate headings like "TEENS:", "TEENS (12)", "SENIOR - 5"
+  for (const cat of CATEGORIES) {
+    if (
+      cleaned.startsWith(`${cat}:`) ||
+      cleaned.startsWith(`${cat} (`) ||
+      cleaned.startsWith(`${cat} -`) ||
+      cleaned.startsWith(`${cat}–`)
+    ) {
+      return cat;
+    }
+  }
+  return null;
+}
+
+function parseMasterlistRows(masterRows: string[][]): MasterlistMember[] {
+  const byName = new Map<string, MasterlistMember>();
+  let activeCategory: Category | null = null;
+
+  for (const row of masterRows) {
+    const colA = String(row?.[0] ?? '')
+      .replace(/\u00A0/g, ' ')
+      .trim();
+    const colB = String(row?.[1] ?? '')
+      .replace(/\u00A0/g, ' ')
+      .trim();
+    if (!colA) continue;
+    const upperA = colA.toUpperCase();
+    const upperB = colB.toUpperCase();
+
+    if (upperA === 'MASTERLIST') continue;
+
+    const headingCat = parseCategoryHeading(colA);
+    if (headingCat) {
+      activeCategory = headingCat;
+      continue;
+    }
+
+    if (
+      (upperA === 'NAME' || upperA === 'FULL NAME') &&
+      (upperB === 'AGE' || upperB === '')
+    ) {
+      continue;
+    }
+    if (
+      upperA === '(NO MEMBERS ENCODED YET)' ||
+      upperA === '(EMPTY)'
+    ) {
+      continue;
+    }
+
+    if (activeCategory) {
+      const normalized = normalizeName(colA);
+      if (!normalized) continue;
+      if (!byName.has(normalized)) {
+        byName.set(normalized, {
+          id: createRecordId(),
+          fullName: normalized,
+          age: colB,
+          category: activeCategory,
+        });
+      }
+    }
+  }
+
+  return Array.from(byName.values());
+}
+
+async function readMasterlistFromSheet(
+  accessToken: string,
+  spreadsheetId: string
+): Promise<{ members: MasterlistMember[]; rowCount: number }> {
+  const range = encodeURIComponent(`'${SHEET_TAB_MASTERLIST}'!A1:B20000`);
+  const res = await apiFetch<{ values?: string[][] }>(
+    `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(
+      spreadsheetId
+    )}/values/${range}`,
+    accessToken
+  );
+  const rows = res.values ?? [];
+  return {
+    members: parseMasterlistRows(rows),
+    rowCount: rows.length,
+  };
+}
+
 export async function loadSpreadsheetData(
   accessToken: string,
   spreadsheetId: string
@@ -278,7 +375,7 @@ export async function loadSpreadsheetData(
     ranges.push(`'${SHEET_TAB_LOG}'!A1:G20000`);
   }
   if (existingTitles.has(SHEET_TAB_MASTERLIST)) {
-    ranges.push(`'${SHEET_TAB_MASTERLIST}'!A1:B5000`);
+    ranges.push(`'${SHEET_TAB_MASTERLIST}'!A1:B20000`);
   }
 
   if (ranges.length === 0) {
@@ -322,30 +419,7 @@ export async function loadSpreadsheetData(
     });
   }
 
-  const masterlist: MasterlistMember[] = [];
-  const masterRows = masterRange?.values ?? [];
-  let activeCategory: Category | null = null;
-  for (const row of masterRows) {
-    const colA = String(row?.[0] ?? '').trim();
-    const colB = String(row?.[1] ?? '').trim();
-    if (!colA) continue;
-    const upperA = colA.toUpperCase();
-    if (upperA === 'MASTERLIST') continue;
-    if (isCategory(upperA)) {
-      activeCategory = upperA;
-      continue;
-    }
-    if (upperA === 'NAME' && colB.toUpperCase() === 'AGE') continue;
-    if (upperA === '(NO MEMBERS ENCODED YET)' || upperA === '(EMPTY)') continue;
-    if (activeCategory) {
-      masterlist.push({
-        id: createRecordId(),
-        fullName: normalizeName(colA),
-        age: colB,
-        category: activeCategory,
-      });
-    }
-  }
+  const masterlist = parseMasterlistRows(masterRange?.values ?? []);
 
   return {
     title: metadata.properties.title,
@@ -401,9 +475,11 @@ export async function syncSpreadsheetData(
     attendanceDate: string;
     records: AttendanceRecord[];
     masterlist: MasterlistMember[];
+    deletedMasterlistNames?: string[];
+    skipMasterlistMerge?: boolean;
     metadata?: SpreadsheetMetadata;
   }
-): Promise<void> {
+): Promise<{ masterlist: MasterlistMember[]; preservedCount: number }> {
   let metadata =
     params.metadata ?? (await getSpreadsheetMetadata(accessToken, spreadsheetId));
   metadata = await ensureRequiredTabs(accessToken, spreadsheetId, metadata);
@@ -421,6 +497,49 @@ export async function syncSpreadsheetData(
   const attendanceSheetId = attendanceSheet.properties.sheetId;
   const masterSheetId = masterSheet.properties.sheetId;
   const logSheetId = logSheet.properties.sheetId;
+
+  const currentAttendanceRowCount =
+    attendanceSheet.properties.gridProperties?.rowCount ?? 250;
+  const currentMasterRowCount =
+    masterSheet.properties.gridProperties?.rowCount ?? 250;
+
+  // Never overwrite existing saved MASTERLIST rows in Google Sheets unless
+  // the user explicitly deleted or renamed them in the app.
+  let effectiveMasterlist: MasterlistMember[] = params.masterlist;
+  let preservedCount = 0;
+
+  if (!params.skipMasterlistMerge) {
+    const deletedSet = new Set(
+      (params.deletedMasterlistNames ?? [])
+        .map((n) => normalizeName(n))
+        .filter(Boolean)
+    );
+    const localByName = new Map<string, MasterlistMember>();
+    for (const member of params.masterlist) {
+      const norm = normalizeName(member.fullName);
+      if (!norm) continue;
+      localByName.set(norm, { ...member, fullName: norm });
+    }
+
+    const existing = await readMasterlistFromSheet(accessToken, spreadsheetId);
+    const mergedMap = new Map<string, MasterlistMember>();
+
+    for (const sheetMember of existing.members) {
+      const norm = normalizeName(sheetMember.fullName);
+      if (!norm || deletedSet.has(norm)) continue;
+      mergedMap.set(norm, sheetMember);
+      if (!localByName.has(norm)) {
+        preservedCount += 1;
+      }
+    }
+
+    // Local additions/edits take precedence over the older Sheet copy.
+    for (const [norm, localMember] of localByName.entries()) {
+      mergedMap.set(norm, localMember);
+    }
+
+    effectiveMasterlist = Array.from(mergedMap.values());
+  }
 
   const dateLabel = formatDisplayDate(params.attendanceDate);
   const dateRecords = params.records.filter(
@@ -444,7 +563,7 @@ export async function syncSpreadsheetData(
         range: {
           sheetId: attendanceSheetId,
           startRowIndex: 0,
-          endRowIndex: 250,
+          endRowIndex: Math.max(currentAttendanceRowCount, 250),
           startColumnIndex: 0,
           endColumnIndex: 5,
         },
@@ -455,7 +574,7 @@ export async function syncSpreadsheetData(
         range: {
           sheetId: attendanceSheetId,
           startRowIndex: 0,
-          endRowIndex: 250,
+          endRowIndex: Math.max(currentAttendanceRowCount, 250),
           startColumnIndex: 0,
           endColumnIndex: 5,
         },
@@ -979,6 +1098,7 @@ export async function syncSpreadsheetData(
   // JUNIOR
   // NAME | AGE
   // -----------------------------------------------------------------
+  const masterClearRows = Math.max(currentMasterRowCount, 250);
   const masterValues: Array<Array<string | number>> = [];
   const masterFormats: Array<Record<string, unknown>> = [
     {
@@ -986,7 +1106,7 @@ export async function syncSpreadsheetData(
         range: {
           sheetId: masterSheetId,
           startRowIndex: 0,
-          endRowIndex: 250,
+          endRowIndex: masterClearRows,
           startColumnIndex: 0,
           endColumnIndex: 4,
         },
@@ -997,7 +1117,7 @@ export async function syncSpreadsheetData(
         range: {
           sheetId: masterSheetId,
           startRowIndex: 0,
-          endRowIndex: 250,
+          endRowIndex: masterClearRows,
           startColumnIndex: 0,
           endColumnIndex: 4,
         },
@@ -1102,7 +1222,7 @@ export async function syncSpreadsheetData(
   masterValues.push(['', '']);
 
   CATEGORIES.forEach((category, catIdx) => {
-    const members = params.masterlist
+    const members = effectiveMasterlist
       .filter((m) => m.category === category)
       .sort((a, b) => a.fullName.localeCompare(b.fullName));
     const palette = CATEGORY_SHEET_COLORS[category];
@@ -1448,6 +1568,11 @@ export async function syncSpreadsheetData(
       }),
     }
   );
+
+  return {
+    masterlist: effectiveMasterlist,
+    preservedCount,
+  };
 }
 
 export function buildMessengerSummaryText(

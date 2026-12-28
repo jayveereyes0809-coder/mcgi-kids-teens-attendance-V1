@@ -375,7 +375,7 @@ export function MasterlistView({
               Masterlist Directory ({masterlist.length})
             </h3>
             <p className="mt-0.5 text-xs text-[#64748B]">
-              Syncs to the MASTERLIST tab separated by Teens, Senior, and Junior.
+              Saved members stay protected in your Google Sheet MASTERLIST until you delete them.
             </p>
           </div>
 

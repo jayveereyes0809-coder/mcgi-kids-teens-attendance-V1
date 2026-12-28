@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { User } from 'firebase/auth';
 import {
   BarChart3,
@@ -89,6 +89,10 @@ export default function App() {
   const [confirmModal, setConfirmModal] = useState<ModalState | null>(null);
   const [isModalBusy, setIsModalBusy] = useState(false);
 
+  // Track Masterlist names the user explicitly deleted or renamed so sync
+  // never erases untouched members already saved in Google Sheets.
+  const deletedMasterlistNamesRef = useRef<Set<string>>(new Set());
+
   const userKey = user?.email || user?.uid || 'default';
 
   const showToast = useCallback((msg: string) => {
@@ -149,11 +153,13 @@ export default function App() {
         if (target) {
           savePrioritySheetId(key, target.id);
           const loaded = await loadSpreadsheetData(accessToken, target.id);
+          deletedMasterlistNamesRef.current.clear();
           setActiveSheet({ ...target, name: loaded.title });
           setRecords(loaded.records);
           setMasterlist(loaded.masterlist);
           setHasUnsavedChanges(false);
         } else {
+          deletedMasterlistNamesRef.current.clear();
           setActiveSheet(null);
           setRecords([]);
           setMasterlist([]);
@@ -246,6 +252,7 @@ export default function App() {
     setAvailableSheets([]);
     setRecords([]);
     setMasterlist([]);
+    deletedMasterlistNamesRef.current.clear();
     setHasUnsavedChanges(false);
     setLastSyncedAt(null);
     setBannerError(null);
@@ -281,6 +288,7 @@ export default function App() {
 
   const requestCreateNewSheet = () => {
     if (!token) return;
+    const savedMembers = [...masterlist];
     setConfirmModal({
       title: 'Create a new Google Sheet?',
       description:
@@ -288,23 +296,34 @@ export default function App() {
       details: [
         `New title: ${APP_TITLE} (${formatDisplayDate(activeDate)})`,
         'Includes ATTENDANCE, MASTERLIST, and LOG tabs',
-        'Current unsaved screen data will start fresh on the new sheet',
+        savedMembers.length > 0
+          ? `Copies your ${savedMembers.length} saved Masterlist members to the new sheet`
+          : 'Attendance entries will start fresh on the new sheet',
       ],
       confirmLabel: 'Create New Sheet',
       onConfirm: async () => {
         setIsModalBusy(true);
         try {
           const freshTitle = `${APP_TITLE} (${formatDisplayDate(activeDate)})`;
-          const created = await createAttendanceSpreadsheet(token, freshTitle);
+          const created = await createAttendanceSpreadsheet(
+            token,
+            freshTitle,
+            savedMembers
+          );
           savePrioritySheetId(userKey, created.id);
+          deletedMasterlistNamesRef.current.clear();
           setActiveSheet(created);
           setAvailableSheets((prev) => [created, ...prev]);
           setRecords([]);
-          setMasterlist([]);
+          setMasterlist(savedMembers);
           setHasUnsavedChanges(false);
           setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
           setConfirmModal(null);
-          showToast('New sheet created and prioritized.');
+          showToast(
+            savedMembers.length > 0
+              ? `New sheet created with ${savedMembers.length} saved Masterlist members.`
+              : 'New sheet created and prioritized.'
+          );
         } catch (err) {
           if (err instanceof WorkspaceAuthError) {
             setConfirmModal(null);
@@ -337,6 +356,7 @@ export default function App() {
           modifiedTime: found?.modifiedTime,
         };
         savePrioritySheetId(userKey, sheetId);
+        deletedMasterlistNamesRef.current.clear();
         setActiveSheet(nextSheet);
         setRecords(loaded.records);
         setMasterlist(loaded.masterlist);
@@ -381,6 +401,7 @@ export default function App() {
       setBannerError(null);
       try {
         const loaded = await loadSpreadsheetData(token, activeSheet.id);
+        deletedMasterlistNamesRef.current.clear();
         setRecords(loaded.records);
         setMasterlist(loaded.masterlist);
         setHasUnsavedChanges(false);
@@ -428,7 +449,7 @@ export default function App() {
         `Breakdown: ${dateRows.filter((r) => r.category === 'TEENS').length} Teens · ${
           dateRows.filter((r) => r.category === 'SENIOR').length
         } Senior · ${dateRows.filter((r) => r.category === 'JUNIOR').length} Junior`,
-        `MASTERLIST tab: ${masterlist.length} members`,
+        `MASTERLIST tab: preserves all saved members (${masterlist.length} loaded locally)`,
         `LOG tab: ${records.length} total attendance records across all dates`,
       ],
       confirmLabel: 'Confirm & Sync',
@@ -437,17 +458,24 @@ export default function App() {
         setIsSyncing(true);
         setBannerError(null);
         try {
-          await syncSpreadsheetData(token, activeSheet.id, {
+          const syncResult = await syncSpreadsheetData(token, activeSheet.id, {
             attendanceDate: activeDate,
             records,
             masterlist,
+            deletedMasterlistNames: Array.from(deletedMasterlistNamesRef.current),
           });
+          deletedMasterlistNamesRef.current.clear();
+          setMasterlist(syncResult.masterlist);
           setHasUnsavedChanges(false);
           setLastSyncedAt(
             new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
           );
           setConfirmModal(null);
-          showToast('Synced to Google Sheet — ready to print & send.');
+          showToast(
+            syncResult.preservedCount > 0
+              ? `Synced — kept ${syncResult.preservedCount} saved Masterlist member(s) from Google Sheet.`
+              : 'Synced to Google Sheet — ready to print & send.'
+          );
         } catch (err) {
           if (err instanceof WorkspaceAuthError) {
             setConfirmModal(null);
@@ -485,6 +513,7 @@ export default function App() {
 
     if (alsoSaveToMasterlist) {
       const normalized = normalizeName(data.fullName);
+      deletedMasterlistNamesRef.current.delete(normalized);
       setMasterlist((prev) => {
         if (prev.some((m) => normalizeName(m.fullName) === normalized)) {
           return prev;
@@ -517,6 +546,10 @@ export default function App() {
 
     let addedToMaster = 0;
     if (alsoSaveToMasterlist) {
+      for (const entry of entries) {
+        const norm = normalizeName(entry.fullName);
+        if (norm) deletedMasterlistNamesRef.current.delete(norm);
+      }
       setMasterlist((prev) => {
         const seen = new Set(prev.map((m) => normalizeName(m.fullName)));
         const nextMembers: MasterlistMember[] = [];
@@ -566,14 +599,29 @@ export default function App() {
     data: Omit<MasterlistMember, 'id'>,
     editingId: string | null
   ) => {
+    const nextNorm = normalizeName(data.fullName);
+    deletedMasterlistNamesRef.current.delete(nextNorm);
+
     if (editingId) {
+      const existing = masterlist.find((m) => m.id === editingId);
+      if (existing) {
+        const prevNorm = normalizeName(existing.fullName);
+        if (prevNorm && prevNorm !== nextNorm) {
+          deletedMasterlistNamesRef.current.add(prevNorm);
+        }
+      }
       setMasterlist((prev) =>
-        prev.map((m) => (m.id === editingId ? { ...data, id: editingId } : m))
+        prev.map((m) =>
+          m.id === editingId ? { ...data, fullName: nextNorm, id: editingId } : m
+        )
       );
-      showToast(`Updated ${data.fullName} in Masterlist.`);
+      showToast(`Updated ${nextNorm} in Masterlist.`);
     } else {
-      setMasterlist((prev) => [...prev, { ...data, id: createRecordId() }]);
-      showToast(`Added ${data.fullName} to Masterlist.`);
+      setMasterlist((prev) => [
+        ...prev,
+        { ...data, fullName: nextNorm, id: createRecordId() },
+      ]);
+      showToast(`Added ${nextNorm} to Masterlist.`);
     }
     setHasUnsavedChanges(true);
   };
@@ -582,6 +630,11 @@ export default function App() {
     entries: Array<Omit<MasterlistMember, 'id'>>
   ) => {
     if (entries.length === 0) return;
+    for (const entry of entries) {
+      const norm = normalizeName(entry.fullName);
+      if (norm) deletedMasterlistNamesRef.current.delete(norm);
+    }
+
     let addedCount = 0;
     let skippedCount = 0;
 
@@ -620,9 +673,11 @@ export default function App() {
     setConfirmModal({
       title: 'Remove member from Masterlist?',
       description: `Remove ${member.fullName} (${member.category}) from your Masterlist? Existing attendance history will not be deleted.`,
+      details: ['Click Sync to Sheet afterward to remove this member from Google Sheets.'],
       confirmLabel: 'Remove Member',
       destructive: true,
       onConfirm: () => {
+        deletedMasterlistNamesRef.current.add(normalizeName(member.fullName));
         setMasterlist((prev) => prev.filter((m) => m.id !== member.id));
         setHasUnsavedChanges(true);
         setConfirmModal(null);
