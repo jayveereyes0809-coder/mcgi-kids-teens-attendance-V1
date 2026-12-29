@@ -42,6 +42,17 @@ export function isStandaloneTopWindow(): boolean {
   }
 }
 
+export function isUserCancelledAuthError(err: unknown): boolean {
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code: unknown }).code)
+      : '';
+  return (
+    code === 'auth/popup-closed-by-user' ||
+    code === 'auth/cancelled-popup-request'
+  );
+}
+
 export function formatAuthError(err: unknown): string {
   const code =
     typeof err === 'object' && err !== null && 'code' in err
@@ -83,7 +94,9 @@ export const consumeRedirectSignIn = async (): Promise<{
     cachedAccessToken = credential.accessToken;
     return { user: result.user, accessToken: cachedAccessToken };
   } catch (err) {
-    console.error('Redirect sign-in check error:', err);
+    if (!isUserCancelledAuthError(err)) {
+      console.error('Redirect sign-in check error:', err);
+    }
     throw err;
   }
 };

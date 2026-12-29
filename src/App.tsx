@@ -19,6 +19,7 @@ import {
   formatAuthError,
   googleSignIn,
   initAuth,
+  isUserCancelledAuthError,
   logout,
 } from './lib/auth';
 import {
@@ -412,7 +413,9 @@ export default function App() {
       setIsOfflineMode(false);
       await loadWorkspaceForUser(result.accessToken, result.user);
     } catch (err) {
-      console.error('Login failed:', err);
+      if (!isUserCancelledAuthError(err)) {
+        console.error('Login failed:', err);
+      }
       const formatted = formatAuthError(err);
       if (isOfflineMode) {
         setBannerError(formatted);
