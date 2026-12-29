@@ -34,6 +34,7 @@ import {
 } from './lib/googleSheets';
 import {
   OfflineWorkspaceSnapshot,
+  clearOfflineSnapshot,
   loadOfflineSnapshot,
   saveOfflineSnapshot,
 } from './lib/offlineStorage';
@@ -423,6 +424,30 @@ export default function App() {
     }
   };
 
+  const performGoogleSignOut = async () => {
+    setIsModalBusy(true);
+    try {
+      await logout();
+      clearOfflineSnapshot();
+      setToken(null);
+      setUser(null);
+      setNeedsAuth(true);
+      setIsOfflineMode(false);
+      setActiveSheet(null);
+      setAvailableSheets([]);
+      setRecords([]);
+      setMasterlist([]);
+      deletedMasterlistNamesRef.current.clear();
+      setHasUnsavedChanges(false);
+      setLastSyncedAt(null);
+      setBannerError(null);
+      setOfflineSnapshot(null);
+      setConfirmModal(null);
+    } finally {
+      setIsModalBusy(false);
+    }
+  };
+
   const handleLogout = async () => {
     if (isOfflineMode) {
       setIsOfflineMode(false);
@@ -430,20 +455,18 @@ export default function App() {
       setOfflineSnapshot(loadOfflineSnapshot());
       return;
     }
-    await logout();
-    setToken(null);
-    setUser(null);
-    setNeedsAuth(true);
-    setIsOfflineMode(false);
-    setActiveSheet(null);
-    setAvailableSheets([]);
-    setRecords([]);
-    setMasterlist([]);
-    deletedMasterlistNamesRef.current.clear();
-    setHasUnsavedChanges(false);
-    setLastSyncedAt(null);
-    setBannerError(null);
-    setOfflineSnapshot(loadOfflineSnapshot());
+    if (hasUnsavedChanges) {
+      setConfirmModal({
+        title: 'Sign out with unsaved changes?',
+        description:
+          'Signing out will clear this account’s local copy from this device so the next person starts fresh. Sync first if you want to save your latest edits to Google Sheets.',
+        confirmLabel: 'Sign Out & Clear',
+        destructive: true,
+        onConfirm: performGoogleSignOut,
+      });
+      return;
+    }
+    await performGoogleSignOut();
   };
 
   const handleCreateFirstSheet = async (e: React.FormEvent) => {
