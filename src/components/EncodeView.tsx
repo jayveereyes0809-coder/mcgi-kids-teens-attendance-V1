@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
-import { Pencil, Plus, Trash2, UserPlus, X } from 'lucide-react';
+import { ClipboardList, Pencil, Plus, Trash2, UserPlus, X } from 'lucide-react';
+import { MasterlistPickerModal } from './MasterlistPickerModal';
 import {
   AttendanceRecord,
   CATEGORIES,
@@ -131,6 +132,7 @@ export function EncodeView({
   const [bulkText, setBulkText] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [showDropdown, setShowDropdown] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const nameRef = useRef<HTMLInputElement | null>(null);
 
@@ -156,6 +158,16 @@ export function EncodeView({
   const dateRecords = useMemo(
     () => records.filter((r) => r.date === activeDate),
     [records, activeDate]
+  );
+
+  const encodedNamesToday = useMemo(
+    () => new Set(dateRecords.map((r) => normalizeName(r.fullName))),
+    [dateRecords]
+  );
+
+  const queuedBulkNames = useMemo(
+    () => new Set(parsedBulkLines.map((p) => normalizeName(p.fullName))),
+    [parsedBulkLines]
   );
 
   const matchingMasterlist = useMemo(() => {
@@ -268,10 +280,23 @@ export function EncodeView({
     setFormError(null);
   };
 
-  const appendMemberToBulk = (member: MasterlistMember) => {
-    const line = member.age ? `${member.fullName}, ${member.age}` : member.fullName;
-    setBulkText((prev) => (prev.trim() ? `${prev.trimEnd()}\n${line}` : line));
-    setFormError(null);
+  const handleConfirmBulkMembers = (members: MasterlistMember[]) => {
+    const newLines: string[] = [];
+    const seen = new Set(queuedBulkNames);
+    for (const member of members) {
+      const norm = normalizeName(member.fullName);
+      if (!norm || seen.has(norm)) continue;
+      seen.add(norm);
+      newLines.push(member.age ? `${norm}, ${member.age}` : norm);
+    }
+    if (newLines.length > 0) {
+      setBulkText((prev) =>
+        prev.trim()
+          ? `${prev.trimEnd()}\n${newLines.join('\n')}`
+          : newLines.join('\n')
+      );
+      setFormError(null);
+    }
   };
 
   const countsByCategory = useMemo(() => {
@@ -452,28 +477,20 @@ export function EncodeView({
               />
             </div>
 
-            {/* Quick Tap from Masterlist */}
+            {/* Open Masterlist Picker (Multi-Select) */}
             {masterlist.length > 0 && (
-              <div>
-                <p className="mb-2 text-[11px] font-medium text-[#64748B]">
-                  Quick tap to add from Masterlist:
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#DBEAFE] bg-[#F2F6FC] px-3.5 py-2.5">
+                <p className="text-xs text-[#334155]">
+                  Mas mabilis pumili ng maraming pangalan sa Masterlist picker.
                 </p>
-                <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto rounded-md border border-[#E4E7EC] bg-[#F8FAFC] p-2">
-                  {masterlist
-                    .slice()
-                    .sort((a, b) => a.fullName.localeCompare(b.fullName))
-                    .map((m) => (
-                      <button
-                        key={m.id}
-                        type="button"
-                        onClick={() => appendMemberToBulk(m)}
-                        className="rounded border border-[#CBD5E1] bg-white px-2.5 py-1 text-[11px] font-medium text-[#334155] transition-colors hover:border-[#1B437A] hover:bg-[#EDF2F8] hover:text-[#1B437A]"
-                      >
-                        + {m.fullName}
-                        {m.age ? ` (${m.age})` : ''}
-                      </button>
-                    ))}
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setPickerOpen(true)}
+                  className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-[#122F5C] px-3.5 text-xs font-semibold text-white transition-colors hover:bg-[#1B437A] whitespace-nowrap tabular-nums"
+                >
+                  <ClipboardList className="h-3.5 w-3.5 text-[#F5B82E]" />
+                  Select from Masterlist ({masterlist.length})
+                </button>
               </div>
             )}
 
@@ -568,19 +585,31 @@ export function EncodeView({
             </div>
 
             <div className="relative sm:col-span-6">
-              <label
-                htmlFor="encode-name"
-                className="mb-1.5 block text-xs font-medium text-[#334155]"
-              >
-                Full Name (Input or Select Masterlist)
-              </label>
+              <div className="mb-1.5 flex items-center justify-between gap-2">
+                <label
+                  htmlFor="encode-name"
+                  className="block text-xs font-medium text-[#334155]"
+                >
+                  Full Name
+                </label>
+                {masterlist.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setPickerOpen(true)}
+                    className="inline-flex items-center gap-1 rounded-md bg-[#122F5C] px-2 py-0.5 text-[11px] font-semibold text-white transition-colors hover:bg-[#1B437A] whitespace-nowrap tabular-nums"
+                  >
+                    <ClipboardList className="h-3 w-3 text-[#F5B82E]" />
+                    Masterlist ({masterlist.length})
+                  </button>
+                )}
+              </div>
               <input
                 ref={nameRef}
                 id="encode-name"
                 type="text"
                 value={nameInput}
                 autoComplete="off"
-                placeholder="Type full name or click to pick..."
+                placeholder="Type full name or tap Masterlist..."
                 onFocus={() => setShowDropdown(true)}
                 onBlur={() => setTimeout(() => setShowDropdown(false), 160)}
                 onChange={(e) => {
@@ -594,7 +623,7 @@ export function EncodeView({
               {showDropdown && matchingMasterlist.length > 0 && (
                 <div className="absolute left-0 right-0 top-full z-20 mt-1 max-h-60 overflow-y-auto rounded-md border border-[#CBD5E1] bg-white shadow-lg">
                   <div className="border-b border-[#E4E7EC] px-3 py-1.5 text-[11px] font-medium text-[#64748B]">
-                    Masterlist Suggestions ({matchingMasterlist.length})
+                    Suggestions ({matchingMasterlist.length})
                   </div>
                   {matchingMasterlist.map((m) => (
                     <button
@@ -874,6 +903,17 @@ export function EncodeView({
           </div>
         )}
       </section>
+
+      <MasterlistPickerModal
+        open={pickerOpen}
+        mode={encodeMode === 'bulk' && !editingId ? 'bulk' : 'single'}
+        masterlist={masterlist}
+        encodedNames={encodedNamesToday}
+        alreadyQueuedNames={queuedBulkNames}
+        onClose={() => setPickerOpen(false)}
+        onSelectSingle={handleSelectMember}
+        onConfirmBulk={handleConfirmBulkMembers}
+      />
     </div>
   );
 }
